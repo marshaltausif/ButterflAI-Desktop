@@ -1,0 +1,1 @@
+ButterflAI Studio uses FreeCAD for integrated CAD. FreeCAD, openEMS, Python, NumPy, SciPy, h5py and Microsoft WebView2 retain their respective copyrights and licenses. See installed package license files. https://www.freecad.org/ https://www.openems.de/ https://developer.microsoft.com/microsoft-edge/webview2/

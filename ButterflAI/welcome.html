@@ -1,0 +1,35 @@
+<style>
+#skyIntro{position:fixed;inset:0;z-index:99999;overflow:hidden;background:radial-gradient(ellipse at 50% 43%,#132d5c 0%,#09152f 31%,#030815 68%,#01040c);animation:veil 4.45s both;cursor:pointer;display:grid;place-items:center}
+#skyIntro video{height:100%;width:100%;object-fit:contain}
+#skyIntro{background:#020408;animation:none;transition:opacity .42s ease}
+#skipIntro{position:absolute;right:24px;bottom:22px;background:#08132999;border:1px solid #aaccff38;border-radius:24px;padding:9px 16px;color:#c5d5ed}
+@media(prefers-reduced-motion:reduce){#skyIntro{display:none}}
+#modal:has(#handbook){width:min(1190px,96vw);height:92dvh;padding:14px}
+#handbook{width:100%;height:calc(92dvh - 82px);border:none;background:#0a1221;border-radius:10px}
+</style>
+<div id="skyIntro" role="dialog" aria-label="ButterflAI opening animation"><video muted playsinline></video><button id="skipIntro">Skip intro　 Esc</button></div>
+<script>
+(()=>{
+ const box=document.getElementById('skyIntro'),tpl=box.cloneNode(true),motion=matchMedia('(prefers-reduced-motion:reduce)')
+ const movies=['ARRIVAL64','DEPARTURE64']
+ let stop=()=>{},next=1
+ function run(el,n){
+  stop()
+  if(motion.matches){el.remove();return}
+  const v=el.querySelector('video')
+  let done=false,timeout
+  function key(e){if(e.key==='Escape'||e.key==='Enter'){e.preventDefault();e.stopImmediatePropagation();finish()}}
+  function finish(){
+   if(done)return
+   done=true;clearTimeout(timeout);window.removeEventListener('keydown',key,true);v.pause();el.remove()
+  }
+  stop=finish
+  el.onclick=finish;window.addEventListener('keydown',key,true)
+  v.muted=true;v.src='data:video/mp4;base64,'+movies[n];v.playbackRate=n?1:1.2
+  v.onended=()=>{el.style.opacity='0';setTimeout(finish,440)}
+  timeout=setTimeout(finish,14000);v.play().catch(finish)
+ }
+ window.replaySky=()=>{let el=tpl.cloneNode(true);document.body.append(el);run(el,next);next=1-next}
+ run(box,0)
+})()
+</script>

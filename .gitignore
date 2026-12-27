@@ -1,0 +1,17 @@
+node_modules/
+__pycache__/
+*.pyc
+.env*
+runs/
+exchange/
+projects/
+designs/
+web-profile/
+butter-*/
+*.log
+*.sqlite*
+*.tmp
+ButterflAI/main.js
+ButterflAI/app.min.js
+ButterflAI/client10.zip
+ButterflAI/setup10.g.cs

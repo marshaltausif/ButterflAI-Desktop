@@ -1,0 +1,117 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ButterflAI · Electromagnetic Workbench</title>
+<style>
+@font-face{font-family:inter;src:url(data:font/woff;base64,REGULAR)}@font-face{font-family:inter;font-weight:700;src:url(data:font/woff;base64,BOLD)}
+*{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:#364452 transparent}
+:root{color-scheme:dark;--line:#2b3742;--mist:#a1b1bf;--a:#5ce1bd;--base:#111920;--bg:#0c1218;--fg:#ecf2f6}
+body{background:var(--bg);color:var(--fg);font:13px inter,Arial,sans-serif;margin:0;display:grid;height:100dvh;grid-template-rows:60px minmax(0,1fr) 29px;min-height:590px}
+header,footer,nav,.row,h2,.tools,.rail,.badge{display:flex;align-items:center;gap:8px}
+header,footer{background:var(--base);padding:0 17px}
+header{border-bottom:1px solid var(--line);gap:14px}
+.logo{letter-spacing:2px;font-size:18px;font-weight:bold;display:flex;align-items:center;gap:8px}
+.logo svg{width:32px;fill:var(--a)}
+.logo em{font:11px monospace;color:var(--a);letter-spacing:0}
+nav{margin:auto;gap:2px;background:#090f14;padding:3px;border-radius:8px}
+button,input,textarea,select{font:inherit;color:inherit;border-radius:6px;border:1px solid #33414e;background:#1a2530;padding:8px 10px;min-width:0}
+input,select,textarea{width:100%;background:#0d151e}
+textarea{resize:vertical;line-height:1.55}
+button{cursor:pointer;white-space:nowrap;font-size:12px}
+button:hover,.selected{background:#253f41;color:var(--a);border-color:#407866}
+button:disabled{opacity:.45;cursor:default}
+button.primary{background:var(--a);color:#082922;border:1px solid transparent;font-weight:700}
+button.primary:hover{background:#85f4d6}
+button.flat,nav button,.item{border-color:transparent;background:none;color:var(--mist)}
+nav button{padding:7px 16px}
+nav button.sel,.item.sel{background:#223238;color:var(--a)}
+main{display:grid;grid-template-columns:294px minmax(0,1fr) 256px;overflow:hidden}
+aside{background:var(--base);overflow:auto;border-right:1px solid var(--line)}
+aside:last-child{border-left:1px solid var(--line);border-right:0}
+section{padding:16px;border-bottom:1px solid var(--line)}
+h2{font-size:14px;margin:0 0 14px;letter-spacing:-.25px}
+h2 b,.green{color:var(--a)}
+h3{font-size:10px;letter-spacing:1.4px;margin:0 0 12px;color:var(--mist)}
+p,small,label{font-size:11.5px;color:var(--mist);line-height:1.55}
+p{margin:9px 0 0}
+label{display:block;margin-top:10px}
+label input,label select,label textarea{margin-top:4px;font-size:12px;color:var(--fg);line-height:1.25}
+label textarea{font-family:monospace}
+.pair,.triple{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.triple{grid-template-columns:repeat(3,minmax(0,1fr))}
+.triple input{padding:7px 4px}
+.row>*{flex:1}
+.spread{justify-content:space-between}
+.spread>*{flex:none}
+.wide{width:100%;margin-top:10px}
+.item{display:flex;gap:9px;width:100%;align-items:center;text-align:left;margin:2px 0;padding:7px;overflow:hidden}
+.item span{flex:1;overflow:hidden;text-overflow:ellipsis}
+.item i{width:9px;height:9px;border-radius:2px;flex-shrink:0}
+.item code{font-size:10px}
+.item:hover{background:#202e39}
+[hidden]{display:none!important}
+article{display:grid;grid-template-rows:minmax(0,1fr) auto;min-height:0}
+#view{overflow:hidden;position:relative;min-height:0;background:radial-gradient(ellipse at 50% 44%,#223644,#0d161e 85%)}
+#view canvas{width:100%;height:100%;display:block;touch-action:none}
+#title{position:absolute;left:20px;top:17px;font-size:16px;font-weight:700;pointer-events:none;max-width:55%}
+#title small{display:block;font-weight:400;margin-top:5px;font-family:monospace}
+.tools,.rail,.badge{position:absolute;background:#101921ee;border-radius:9px;padding:4px;border:1px solid var(--line);gap:3px}
+.tools{bottom:20px;left:50%;transform:translateX(-50%)}
+.tools button,.rail button{background:transparent;border:1px solid transparent;color:#bacbd6}
+.tools .sel,.tools button:hover,.rail button:hover{background:#263b43;color:var(--a)}
+.rail{top:17px;right:16px}
+#tip{position:absolute;bottom:75px;left:50%;transform:translateX(-50%);color:var(--a);pointer-events:none;background:#0b141dd9;padding:7px;border-radius:5px;white-space:nowrap}
+#tip:empty{display:none}
+#pointer{position:absolute;pointer-events:none;filter:drop-shadow(0 2px 4px #0008)}
+#pointer b{background:var(--a);color:#092d28;font-size:11px;position:relative;top:11px;left:-6px;padding:4px;border-radius:4px}
+#results{border-top:1px solid var(--line);background:#111a22;padding:14px 18px;max-height:45vh;overflow:auto}
+#chart{height:158px;width:100%;display:block}
+#results select{max-width:155px;font-size:11px;padding:5px}
+footer{font:11px monospace;color:var(--mist);border-top:1px solid var(--line);white-space:nowrap;overflow:hidden}
+#status{margin-right:auto;overflow:hidden;text-overflow:ellipsis}
+dialog{padding:22px;width:min(610px,94vw);background:var(--base);border:1px solid #536473;border-radius:12px;color:inherit}
+dialog::backdrop{background:#020608a1;backdrop-filter:blur(3px)}
+#notice{position:fixed;bottom:38px;left:50%;transform:translateX(-50%);padding:12px 19px;background:#203842;color:white;box-shadow:0 4px 25px #0006;border-radius:9px;max-width:90%;z-index:8}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px}
+#special{position:fixed;inset:60px 0 0;width:100%;height:calc(100% - 60px);border:none;background:white}
+#params{padding:12px;border-radius:8px;background:#0c131a;margin-top:8px}
+#save{margin-left:auto}
+#job{color:#ffcc85;overflow-wrap:anywhere}
+#list{max-height:42vh;overflow:auto}
+strong{color:var(--a)}
+@media(max-width:1050px){main{grid-template-columns:248px minmax(0,1fr) 216px}section{padding:11px}header{gap:6px}nav button{padding:7px}#title{font-size:13px}.rail{top:69px}.tools button{padding:7px 6px}}
+@media(max-width:810px){body{height:auto;display:block}header{flex-wrap:wrap;padding:8px;position:sticky;top:0;z-index:5}nav{order:5;width:100%;justify-content:center}main{display:flex;flex-direction:column;overflow:visible}aside{overflow:visible}article{order:-1;grid-template-rows:370px auto}#special{inset:102px 0 0;height:calc(100% - 102px);z-index:4}.logo{font-size:14px}#save{margin-left:0}#results{max-height:none}#title{max-width:90%}.rail{top:55px}footer{height:30px}#topActions{gap:3px}}
+#topActions button{flex:auto} #topActions{flex-shrink:0} #tuneLog{margin-top:6px}#labPanel{background:linear-gradient(135deg,#142d38,#10202e);border:1px solid #305060;border-radius:12px;padding:12px;margin:12px 0}#labPanel h3{color:#71e4d2;letter-spacing:.14em}#levels{white-space:pre-wrap;color:#ffcf91;font:12px/1.65 Consolas,monospace}#labPanel button,#legacy,#stock,#recipe,#patternCAD{font-size:12px;padding:7px 3px}#body .wide{margin:4px 0}#summary{margin-bottom:0;color:#acd0db}#modal:has(#map){width:min(710px,93vw)}</style>
+<header><div class="logo"><span class="brand"></span>Butterfl<i>AI</i><em>EM STUDIO</em></div>
+<nav><button id="general" class="sel">General</button><button id="nativeTab">CAD</button><button id="manual">Draw</button><button id="expert">Specialist</button></nav>
+<div id="topActions" class="row"><button id="back" title="Undo">↶</button><button id="next" title="Redo">↷</button><button id="open">Open</button><button id="save">Export ↓</button></div><button id="help">?</button></header>
+<main><aside>
+<section id="guided"><h2><b>✧</b> Design assistant</h2>
+<textarea id="prompt" maxlength="1800" rows="4" placeholder="Describe the antenna, substrate, frequency, size and feed requirements…"></textarea>
+<div class="designRow"><label>GHz<input id="designGHz" min="0.01" max="300" step="any" type="number" value="2.45"></label><button id="designNow" class="primary">Design with ChatGPT</button></div>
+<small id="providerNote">Sends your brief and frequency through signed-in Codex. Uses ChatGPT allowance.</small><p id="designerAnswer" role="status"></p>
+<div class="row"><button id="lastDraft">Last draft</button><button id="providerCheck">Check AI</button></div><button id="ollama" class="wide">Local Qwen · offline</button>
+</section>
+<section id="templates"><h3>PARAMETRIC GENERATOR</h3><select id="family"></select>
+<div class="pair"><label>Target · GHz<input id="freq" type="number" value="2.45"></label><label>εᵣ<input id="er" type="number" value="2.33"></label></div>
+<div class="triple"><label>h · mm<input id="h" type="number" value="3.175"></label><label>Count<input id="count" type="number" value="3"></label><label>Rows<input id="rows" type="number" value="2"></label></div>
+<button class="wide" id="generate">Match prompt to library</button><button class="wide" id="build">Generate geometry</button><p id="hint"></p></section>
+<section id="manualTools" hidden><h2>Sketch &amp; construct</h2><div class="pair"><label>Work plane<select id="planeAxis"><option>XY</option><option>XZ</option><option>YZ</option></select></label><label>Offset · mm<input type="number" id="plane" value="0"></label></div><div class="pair" id="brushes"></div>
+<div class="pair"><label>Snap · mm<input type="number" id="snap" value="1"></label><label>Depth<input id="height" type="number" value="0"></label><label>Radius · mm<input id="rad" type="number" value="1"></label></div>
+<label>Material εᵣ · 0 for metal<input type="number" id="medium" value="0"></label>
+<div class="row wide"><button id="finish">Finish path</button><button id="abort">Cancel</button></div>
+<p>Draw on the selected plane. Finish a path for wires and XY polygons. Edit XYZ coordinates in Properties.</p>
+<div class="row wide"><button id="blank">New blank</button><button id="edit">Project JSON</button></div></section>
+<section><div class="row spread"><h3>MODEL TREE</h3><h3 id="parts"></h3></div><div id="list"></div></section>
+</aside>
+<article><div id="view"><div id="title"></div><div class="rail"><button id="replay">▷ Replay build</button><button id="pause" hidden>Pause</button></div>
+<div class="tools"><button id="iso">Iso</button><button id="top">Top</button><button id="front">Front</button><button id="fit">Fit</button><button id="meshToggle">3D mesh</button><button id="grid">Grid</button><button id="outline">Edges</button></div>
+<div id="axesControl"><button id="lookX">X</button><button id="lookY">Y</button><button id="lookZ">Z</button></div><div id="meshRead"></div><div id="tip"></div><div id="pointer" hidden><svg width="22" height="24"><path d="M1 1L5 20 10 15 15 23 19 20 14 12 21 11Z" fill="#061e1d" stroke="white"/></svg><b>ButterflAI</b></div></div>
+<div id="results"><div class="row spread"><b>Solver results</b><button id="loadrun">Import run</button></div><p>Run openEMS to calculate port responses, or load a saved result.</p></div></article>
+<aside><section><h2><b>◈</b> Simulation</h2><small id="backend"></small>
+<div class="pair"><label>Center · GHz<input id="center" type="number"></label><label>Span ± %<input id="span" type="number"></label><label>Cells / λ min<input id="res" type="number"></label><label>Step limit<input id="steps" type="number"></label><label>Drive port<input id="active" type="number"></label><label>Reference Ω<input id="z0" type="number"></label></div>
+<div class="row wide"><button id="mesh">Mesh</button><button id="solve" class="primary">▶ Run 3D</button></div>
+<button class="wide" id="tune">✧ Tune with openEMS</button><small id="tuneLog"></small><canvas hidden title="Rolling port voltage · normalized" style="width:100%;background:#071224" width="500" height="120" id="waveTrace"></canvas><div id="live"></div><div id="runtime" hidden><div></div></div><p id="job"></p><p id="solverNotes">PML · 8 cells per face<br>Gaussian pulse · 101 frequencies</p></section>
+<section><h3>PROPERTIES</h3><div id="props"></div></section>
+<section><h3>WORKSPACE</h3><button id="example" class="wide">Open two-port example</button><button id="scaleModel" class="wide">Scale geometry</button><button id="toCAD" class="wide">Edit copy in CAD</button><p>Lengths in mm. All models are starting geometries. Verify connections and mesh convergence.</p></section></aside></main>
+<footer><span id="status">Ready</span><span>PEC <span style="color:#ecb267">■</span> &nbsp; Dielectric <span style="color:#36bc9f">■</span> &nbsp; Port <span style="color:#fb7290">■</span> &nbsp; XYZ · mm</span></footer>
+<dialog id="modal"><div class="row spread"><h2 id="heading"></h2><button id="close">×</button></div><div id="body"></div></dialog>
+<div hidden id="notice"></div><input id="file" type="file" hidden>
+<script>/*RF*/</script><script>/*MODELS*/</script><script>/*BUNDLE*/</script></html>
