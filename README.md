@@ -1,29 +1,32 @@
-# ButterflAI Desktop 1.0 RC
+# ButterflAI Desktop
 
-Windows x64 source snapshot of the installed ButterflAI desktop app. This repository contains only that desktop version, its build inputs, bundled examples and a matching unsigned setup program.
+Windows x64 research desktop with local and hosted AI, an integrated FreeCAD workspace and openEMS verification. Start at [AI/README.md](AI/README.md) for the model pipeline, the outstanding spiral case and offline tests.
 
-The main window is created by [butter_window.py](ButterflAI/butter_window.py), using PySide6 and a compatible FreeCAD Python runtime. [embedded.py](ButterflAI/embedded.py) hosts the WebView2 editor and CAD viewport. The application uses FreeCAD for CAD operations and openEMS for electromagnetic analysis. If CAD is unavailable the standalone server can also open the desktop interface in a local browser.
+## Source layout
 
-## Review without running the installer
+- [AI](AI) holds the editable generation, requirements, live-edit, provider, literature and AI interface sources.
+- [ButterflAI](ButterflAI) holds the CAD compiler, native workspace, solver bridge, web editor and Windows packaging.
+- [Windows setup](ButterflAI-Setup.exe) is an unsigned research build. Verify [SHA256SUMS](SHA256SUMS) before use. A CAD result alone does not establish RF performance.
 
-- Start with [studio.py](ButterflAI/studio.py) for the loopback HTTP service and solver dispatch, [app.js](ButterflAI/app.js) for the browser editor and [studio4.js](ButterflAI/studio4.js) for the dashboard.
-- Follow [design_service.py](ButterflAI/design_service.py) into [ai_transport.py](ButterflAI/ai_transport.py). Review the constrained synthesis in [synthesis_v1.py](ButterflAI/synthesis_v1.py), [rf_plan.py](ButterflAI/rf_plan.py) [rf_shapes.py](ButterflAI/rf_shapes.py) and [pathplan.py](ButterflAI/pathplan.py) separately from direct model-generated geometry.
-- For the balanced antipodal Vivaldi, inspect the feed, common-return straps, panel spacing and material assumptions in [layer_geometry.py](ButterflAI/layer_geometry.py). Preflight does not demonstrate impedance matching, gain or mesh convergence.
-- [engine.py](ButterflAI/engine.py) builds solver XML and processes probes. [nativecheck.py](ButterflAI/nativecheck.py) checks the discretized PEC connectivity. [checks.py](ButterflAI/checks.py) includes time-decay validation.
-- [setup10.cs](ButterflAI/setup10.cs) contains the unsigned installer source. [pins10.json](ButterflAI/pins10.json) lists external downloads and hashes. Third-party license notices are in the application directory.
+## Development
 
-## Reproduce the UI build
-
-Use Windows, Python 3.12 and Node.js 22. From the ButterflAI subdirectory run the following commands.
+Use Windows x64, Python 3.10 or newer, Node.js 22 and the .NET Framework x64 C# compiler. Run these commands from the repository root.
 
 ```powershell
-npm install --ignore-scripts
+python ButterflAI/prepare_ai.py
+python -m unittest discover -s AI/tests -v
+Set-Location ButterflAI
+npm ci --ignore-scripts --no-audit --no-fund
 python bundle.py
-python pack10.py
+python studio.py --no-browser
 ```
 
-To work from source, install the numerical dependencies listed in pins10.json, set OPENEMS_BIN to the installed openEMS executable and run `python studio.py --no-browser`. Open the loopback URL printed by the process. Solid CAD integration requires additional FreeCAD components. AI requires a separate provider setup.
+The browser server prints a loopback URL. The native CAD handoff requires the desktop host. Run `python start_windows.py` from the ButterflAI directory with the appropriate dependencies present. The default edition supports local and hosted models. A local empty `ButterflAI/online.preview` marker switches the backend to hosted mode. For the corresponding hosted UI, add `data-edition="online"` to the root HTML element after bundling. The marker is intentionally ignored by Git.
 
-## Distribution
+The [installer inputs](ButterflAI/pins10.json) specify the embedded Python runtime, numerical packages and openEMS. For a source environment install matching NumPy, SciPy and h5py versions and set OPENEMS_BIN if openEMS is outside the expected solver folder. Integrated CAD requires a compatible FreeCAD distribution with Python and PySide6, and WebView2. The tested setup uses FreeCAD 26.3. Boolean operations and STEP review additionally require CadQuery 2.7.0 and its dependencies compatible with the host Python, installed on its import path or under a sibling cad directory. These CAD dependencies and AI provider accounts are separate from the installer.
 
-The original ButterflAI-Setup.exe is unsigned. It downloads its dependencies on first installation. Inspect the package and verify SHA256SUMS before testing. The release candidate is experimental. Do not rely on generated antenna designs without independent validation.
+## Rebuild the installer
+
+From the repository root run `./build.ps1` in PowerShell. Keep the checked-in setup file available during packaging. The build reuses only the FEM and waveguide runtime files from its embedded archive, checks each against [the runtime manifest](ButterflAI/study-runtime.json), and regenerates the app from source. A matching local client ZIP can be provided through BUTTERFLAI_STUDY_ARCHIVE. The installer downloads the remaining pinned dependencies at install time. Third-party notices are included with their respective packages.
+
+The installer supports an offline `--check-package` test when the five files listed in pins10.json are available in a pins10 subdirectory of the working directory. Run it in a scratch folder. This creates a test installation without replacing the user's shortcut. This check does not exercise a clean Windows machine, native CAD or an authenticated hosted provider.

@@ -15,7 +15,14 @@ click('pickDesign',()=>{
 $('list').insertAdjacentHTML('beforebegin','<input type="search" id="filterParts" placeholder="Find part by name or type">')
 function filterModel(){
  const q=$('filterParts').value.toLowerCase().trim()
- Array.from($('list').children).forEach((b,i)=>{let o=project.objects[i];b.hidden=!!q&&!!o&&!(o.name+' '+o.type).toLowerCase().includes(q)})
+ for(const b of $('list').querySelectorAll('button.item')){
+  const o=project.objects[Number(b.id.slice(4))]
+  b.hidden=!!q&&!!o&&!(o.name+' '+o.type).toLowerCase().includes(q)
+ }
+ for(const group of $('list').querySelectorAll('details')){
+  group.hidden=!!q&&!group.querySelector('button:not([hidden])')
+  if(q&&!group.hidden)group.open=true
+ }
 }
 $('filterParts').oninput=filterModel
 new MutationObserver(filterModel).observe($('list'),{childList:true})

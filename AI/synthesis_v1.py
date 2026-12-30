@@ -39,7 +39,7 @@ def compose(kind,choice,s,f):
  if kind=='boom':
   m=re.search(r'(\d+)[ -]*(element|el\b|director)',s)
   count=int(m[1])+(2 if m[2]=='director' else 0) if m else next((i for i,v in enumerate('zero one two three four five six seven eight nine ten'.split()) if v+' element' in s.replace('-',' ')),5)
-  need(3<=count<=14,'Specify 3â€“14 Yagi elements.')
+  need(3<=count<=14,'Specify 3–14 Yagi elements.')
   r=L*.002;g=L*.009;parts=[]
   def rod(name,x,a,b):parts.append(dict(name=name,type='wire',r=r,pts=[[x,0,a],[x,0,b]] if 'vertical' in s else [[x,a,0],[x,b,0]]))
   for i in range(count):
@@ -49,7 +49,7 @@ def compose(kind,choice,s,f):
    else:
     rod('Negative arm',x,-h,-g);rod('Positive arm',x,g,h)
     parts.append(dict(type='port',name='Feed',a=parts[-2]['pts'][1],b=parts[-1]['pts'][0]))
-  return dict(name=f'{count} element Yagi / {f:g} GHz',geometry=dict(parts=parts),assumptions='Model chose rod lengths, spacing and taper in free-space wavelengths. PEC rods, 50 Î© ideal split feed, no boom. Check gain and match.')
+  return dict(name=f'{count} element Yagi / {f:g} GHz',geometry=dict(parts=parts),assumptions='Model chose rod lengths, spacing and taper in free-space wavelengths. PEC rods, 50 Ω ideal split feed, no boom. Check gain and match.')
  def dimension(word,default):
   m=re.search(r'(?:'+word+r')\s*(?:of|=|:)?\s*(\d*\.?\d+)\s*mm',s) or re.search(r'(\d*\.?\d+)\s*mm\s*(?:'+word+r')\b',s)
   return float(m[1]) if m else default
@@ -57,10 +57,12 @@ def compose(kind,choice,s,f):
  need(not re.search('4350|6010|alumina|kapton|polyimide|foam|glass|ptfe|air gap',s),'This laminate needs explicit custom stack engineering.')
  h=dimension('layer|thick|thickness|substrate|laminate',min(1.524,max(.127,L*.022)))
  W=dimension('width|wide',L*choice['widthLambda']);length=dimension('length|long',L*choice['lengthLambda'])
- u=max(.16,h*1.8/math.sqrt(er));v=max(2.6*u,.09*W);y=(u+v)/2
+ import rfcheck
+ if mat=='RO4003C' and dimension('layer|thick|thickness|substrate|laminate',None) is None:h=min(rfcheck.cores,key=lambda x:abs(x-h))
+ u=rfcheck.width(50,h,er)/2;v=max(4*u,.16*W);y=(u+v)/2
  need(v<W/2 and y-u>.125,'Increase board width or reduce layer thickness for safe via clearance.')
  dual=bool(re.search(r'dual|orthogonal|cross.pol|two pol',s))
  half=choice['mouthFraction']*W/2;inner=half*.14
- geometry=dict(tieHalfMM=min(.008*L,(v-u)*.34),length=length,width=W,layerMM=h,gaps=2,er=er,loss=loss,lead=length*choice['leadFraction'],rate=choice['exponent'],ribbons=[dict(planes=[0,2],low=[-v,-half],high=[v,-inner]),dict(planes=[1],low=[-u,inner],high=[u,half])],ports=[[0,1,0]],ties=[[0,2,-y],[0,2,y]],rotations=[0,90] if dual else [0],tune='rate')
- return dict(name=('Dual-pol ' if dual else '')+f'Balanced antipodal Vivaldi / {f:g} GHz',geometry=geometry,assumptions=f'Model-selected exponential geometry. {length:.3f} Ã— {W:.3f} mm. Two {h:.3f} mm layers per board, {mat} estimate, Îµr {er}, tan Î´ {loss}. Ideal 50 Î© feed, PEC sheets and common returns. '+('Separate orthogonal boards, not interlocked. ' if dual else '')+'Review all dimensions. Match, bandwidth and isolation require simulation.')
+ geometry=dict(pairedReturns=True,viaPitch=min(3*h,L/(10*math.sqrt(er))),tieHalfMM=min(.25*h,(v-u)*.26),length=length,width=W,layerMM=h,gaps=2,er=er,loss=loss,lead=length*choice['leadFraction'],rate=choice['exponent'],ribbons=[dict(planes=[0,2],low=[-v,-half],high=[v,-inner],lowPower=1.5,highRate=choice['exponent']),dict(planes=[1],low=[-u,inner],high=[u,half],highPower=1.5,lowRate=choice['exponent'])],ports=[[0,1,0]],ties=[[0,2,-y],[0,2,y]],rotations=[0,90] if dual else [0],tune='rate')
+ return dict(name=('Dual-pol ' if dual else '')+f'Balanced antipodal Vivaldi / {f:g} GHz',geometry=geometry,assumptions=f'Model-selected exponential geometry. {length:.3f} × {W:.3f} mm. Two {h:.3f} mm layers per board, {mat} estimate, εr {er}, tan δ {loss}. Ideal 50 Ω feed, PEC sheets and common returns. '+('Separate orthogonal boards, not interlocked. ' if dual else '')+'Review all dimensions. Match, bandwidth and isolation require simulation.')
 

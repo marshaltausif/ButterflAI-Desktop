@@ -1,0 +1,19 @@
+Design a two-arm, planar, self-complementary Archimedean spiral antenna operating from 2 GHz to 5 GHz.
+- Outer radius: 35 mm
+- Inner radius: 1 mm
+- Number of turns per arm: 5
+- Copper trace width: 1.7 mm
+- Spacing between adjacent traces: 1.7 mm
+- Copper thickness: 0.035 mm
+- Substrate: Rogers RT/duroid 5880, relative permittivity 2.2, loss tangent 0.0009, thickness 0.787 mm
+- Substrate diameter: 80 mm
+- No ground plane or backing cavity.
+Generate two continuous spiral arms using the Archimedean equation r(θ) = a + bθ. Rotate the second arm by 180 degrees relative to the first.
+
+Place a balanced differential 100-ohm lumped port between the inner terminals of both arms.
+
+Both arms must be solid copper traces with finite width and thickness, not wires. Maintain uniform spacing without intersections throughout the spiral.
+
+Make all geometric parameters editable. Verify conductor continuity, feed contact, spacing and substrate containment before meshing.
+
+Target circular polarization and S11 below −10 dB across the operating band. Report any unmet requirements honestly.

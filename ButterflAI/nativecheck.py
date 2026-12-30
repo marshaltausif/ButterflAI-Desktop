@@ -31,6 +31,11 @@ def read_edges(file):
 def diagnose(d,pts,edges,info):
  errors=[];warnings=[];feeds=[]
  ports=[o for o in d['objects'] if o['type']=='port']
+ mirrors=[]
+ for idx,o in enumerate(ports[:]):
+    if o.get('symmetric'):
+        mirrors.append((idx,len(ports)))
+        ports.append(dict(a=[round(2*y-x,7) for x,y in zip(o['a'],o['b'])],b=o['b']))
  finite=[o for o in d['objects'] if o.get('sigma',0)>0]
  if finite:warnings.append('Finite conductors are absent from the PEC graph. Inspect the material grid independently.')
  # Some VTK writers emit a separate vertex per segment. Merge exact shared coordinates.
@@ -53,8 +58,10 @@ def diagnose(d,pts,edges,info):
         else:contacts.append(int(labels[idx])+1)
     axis=int(np.argmax(abs(a-b)));gap=abs(a[axis]-b[axis])
     if contacts[0] and contacts[0]==contacts[1]:
-        if d.get('expectedPEC') and d.get('layout'):errors.append(f'Port {number} shorted across layers on the native mesh.')
-        else:warnings.append(f'Port {number} terminals share a PEC path. Confirm this is an intentional DC return.')
+        if o.get('dcReturn') is False:errors.append(f'Port {number} has an unexpected conductive path between its terminals.')
+        elif d.get('expectedPEC') and d.get('layout'):errors.append(f'Port {number} shorted across layers on the native mesh.')
+        elif o.get('dcReturn') is not True:warnings.append(f'Port {number} terminals share a PEC path. Confirm this is an intentional DC return.')
+    elif o.get('dcReturn') is True:errors.append(f'Port {number} is missing the requested DC return.')
     # Test for a continuous straight conducting chain across the entire gap.
     same=np.all(np.abs(np.delete(pts-a,axis,axis=1))<=tol,axis=1)
     lo,hi=sorted([a[axis],b[axis]])
@@ -63,7 +70,10 @@ def diagnose(d,pts,edges,info):
     for x,y in sorted(np.sort(pts[candidates,axis],axis=1).tolist()):
         if x<=covered+tol:covered=max(covered,y)
     if gap>2*tol and covered>=hi-tol:errors.append(f'Port {number} is bridged by PEC along the entire drive axis.')
-    feeds.append(dict(port=number,components=contacts,gap=float(gap)))
+    feeds.append(dict(port=number,components=contacts,gap=float(gap),expectedReturn=o.get('dcReturn')))
+ for i,j in mirrors:
+    a,b=feeds[i]['components']
+    if not a or not b or a==b or [a,b]!=feeds[j]['components']:errors.append(f'Symmetric port {i+1} needs two connected outer returns isolated from the center strip.')
  driven={k for f in feeds for k in f['components'] if k}
  if count>len(driven):warnings.append(f'{count-len(driven)} PEC groups touch no terminal. Confirm intentional parasitic elements or inspect disconnected parts.')
  if d.get('expectedPEC') is not None and count!=d['expectedPEC']:errors.append(f'Expected {d["expectedPEC"]} PEC groups, found {count}. Check continuity or revise the declared design intent.')
@@ -73,7 +83,7 @@ def diagnose(d,pts,edges,info):
 guard=threading.Lock()
 cache={}
 def inspect(d,xml,info,exe):
- key=hashlib.sha256((str(Path(exe).stat().st_mtime_ns)+str(d.get('expectedPEC'))+xml).encode()).hexdigest()
+ key=hashlib.sha256((str(Path(exe).stat().st_mtime_ns)+str(d.get('expectedPEC'))+str(bool(d.get('layout')))+repr(info.get('warnings',[]))+repr([(o.get('dcReturn'),o.get('symmetric')) for o in d['objects'] if o['type']=='port'])+xml).encode()).hexdigest()
  with guard:
     if key in cache:return cache[key]
     with tempfile.TemporaryDirectory() as td:
@@ -84,8 +94,10 @@ def inspect(d,xml,info,exe):
         file=root/'PEC_dump.vtp'
         if not file.exists():raise ValueError('Native PEC dump unavailable. Check metal assignments.')
         report=diagnose(d,*read_edges(file),info)
+        import rfcheck
+        report['errors'].extend(rfcheck.setup_blocks(d,info))
         report.update(hash=key)
-        if re.search(r'(?im)unused primitive[^\n]*property:\s*(?:drive|load\d+|[iu]\d+)!?',log):
+        if re.search(r'(?im)unused primitive[^\n]*property:\s*(?:drivem?|loadm?\d+|[iu]m?\d+)!?',log):
             report['errors'].append('Native drive, load or probe missing. Check the feed alignment.')
         report['warnings'].extend(x[:240] for x in log.splitlines() if 'warning' in x.lower() or 'unused' in x.lower())
         m=re.search(r'Excitation signal length is:\s*(\d+)',log)

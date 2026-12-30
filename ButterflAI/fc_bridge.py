@@ -27,7 +27,19 @@ def command(obj):
    if row['type'] in ('polygon','box','wire','cylinder'):
     parts.append(dict(row,name=label));continue
    if row['type']=='port':
-    parts.append(dict(type='port',name=label,er=0,a=row['a'],b=row['b']))
+    parts.append(dict(type='port',name=label,er=0,a=row['a'],b=row['b'],**({'dcReturn':row['dcReturn']} if type(row.get('dcReturn')) is bool else {}),**({'symmetric':True} if row.get('symmetric') else {})))
+    continue
+   if row['type']=='mesh':
+    from cadmesh import convert
+    try:result=convert(ROOT/data['key']/(str(i)+'.mesh'),pitch,row)
+    except ValueError as e:raise ValueError(f'{label} at {pitch:g} mm: {e}') from None
+    delta=100*(result['stripVolume']/result['volume']-1)
+    if abs(delta)>3:raise ValueError(f'{label}: area or volume changed by {delta:.2f}%. Reduce pitch and check thin features.')
+    stats.append(dict(name=label,error=delta,count=len(result['objects'])))
+    for part in result['objects']:
+     part.update(name=label,er=row['er'],loss=row['loss'],sigma=row.get('sigma',0),cadSource=row['source'])
+     parts.append(part)
+    if len(parts)>1200:raise ValueError('Assembly too complex for the current strip budget.')
     continue
    file=ROOT/data['key']/(str(i)+'.step')
    if file.stat().st_size>16000000:raise ValueError('STEP exceeds 16 MB for '+label)
@@ -38,6 +50,7 @@ def command(obj):
    out=json.loads((wd/'part.json').read_text())
    if not math.isclose(row['volume'],out['volume'],rel_tol=.0001):raise ValueError(label+' STEP volume mismatch')
    delta=100*(out['stripVolume']/out['volume']-1)
+   if abs(delta)>3:raise ValueError(label+' volume drift above 3%. Reduce the CAD pitch.')
    stats.append(dict(name=label,error=delta,count=len(out['objects'])))
    for part in out['objects']:
     part.update(name=label,er=row['er'],loss=row['loss'],sigma=row.get('sigma',0),cadSource=row['source'])

@@ -2,6 +2,7 @@
 import ast,math,re,operator,copy
 from engine import need
 ops={ast.Add:operator.add,ast.Sub:operator.sub,ast.Mult:operator.mul,ast.Div:operator.truediv}
+scalar_functions={'sin':math.sin,'cos':math.cos,'atan':math.atan,'sqrt':math.sqrt,'exp':math.exp,'log':math.log,'abs':abs}
 def resolve(req):
  d=copy.deepcopy(req['project']);values={'pi':math.pi};pending={}
  def number(n):
@@ -15,6 +16,11 @@ def resolve(req):
     tree=ast.parse(s.strip(),mode='eval')
     need(sum(1 for _ in ast.walk(tree))<=64,'Use a shorter expression')
     def visit(node):
+        if isinstance(node,ast.Call):
+            need(isinstance(node.func,ast.Name) and node.func.id in scalar_functions and len(node.args)==1 and not node.keywords,'Only a supported one-argument math function is allowed.')
+            x=visit(node.args[0])
+            try:return number(scalar_functions[node.func.id](x))
+            except (ValueError,OverflowError):raise ValueError('Invalid argument or range in '+node.func.id) from None
         if isinstance(node,ast.Constant):return number(node.value)
         if isinstance(node,ast.Name):
             if node.id not in values:raise KeyError(node.id)

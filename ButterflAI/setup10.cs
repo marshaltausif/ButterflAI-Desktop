@@ -32,7 +32,7 @@ class Setup {
   string root=test?Path.Combine(Environment.CurrentDirectory,"test-"+Guid.NewGuid().ToString("N")):Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","ButterflAI Studio","1.0-"+DateTime.Now.ToString("yyyyMMddHHmmss"));
   try{
    Application.EnableVisualStyles();
-   if(!test && MessageBox.Show("Install ButterflAI for this user and create a Desktop shortcut?\n\nDownloads 136 MB of verified packages from Python.org, PyPI and the openEMS project. Allow 1 GB of disk space. FreeCAD and AI providers are optional separate installations.\n\n"+root,title,MessageBoxButtons.OKCancel)!=DialogResult.OK)return 1;
+   if(!test && MessageBox.Show("Install ButterflAI for this user and create a Desktop shortcut?\n\nDownloads 136 MB of verified packages from Python.org, PyPI and the openEMS project. Allow 2 GB of disk space. FreeCAD and AI providers are optional separate installations.\n\n"+root,title,MessageBoxButtons.OKCancel)!=DialogResult.OK)return 1;
    if(Directory.Exists(root))throw new Exception("Installation folder already exists.");
    Directory.CreateDirectory(root);
    ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
@@ -59,7 +59,7 @@ class Setup {
     Extract(Assembly.GetExecutingAssembly().GetManifestResourceStream("app"),root);
     File.WriteAllText(Path.Combine(root,@"runtime\python312._pth"),"python312.zip\r\n.\r\nLib\\site-packages\r\n..\\ButterflAI\r\nimport site\r\n",Encoding.ASCII);
     string wd=Path.Combine(root,"ButterflAI"),python=Path.Combine(root,@"runtime\pythonw.exe");
-    var check=new ProcessStartInfo(python,"-c \"import studio,design_service,numpy,scipy.sparse,h5py,nativecheck,subprocess; assert studio.EXE;subprocess.run([studio.EXE,'--help'],timeout=20,creationflags=subprocess.CREATE_NO_WINDOW)\""){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=wd};
+    var check=new ProcessStartInfo(python,"-c \"import studio,design_service,numpy,scipy.sparse,h5py,nativecheck,subprocess,rf_network,modes; assert studio.EXE;subprocess.run([studio.EXE,'--help'],timeout=20,creationflags=subprocess.CREATE_NO_WINDOW)\""){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=wd};
     using(var testRun=Process.Start(check)){if(!testRun.WaitForExit(45000)||testRun.ExitCode!=0)throw new Exception("Runtime self-check failed.");}
     if(test){File.WriteAllText("checked10.txt",root);return 0;}
     dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));

@@ -1,5 +1,5 @@
 """Loopback-only workbench. Uses SciPy and NumPy for native mesh checks."""
-import checks
+import checks,quality
 from engine import build,analyze,need
 from pathlib import Path
 import json,os,threading,subprocess,shutil,sys,tempfile,time,webbrowser,urllib.request,re
@@ -10,6 +10,13 @@ if not Path(EXE).is_file():EXE=''
 state={'stage':'idle'}
 lock=threading.Lock()
 cancel=threading.Event()
+def active_time():
+    # Solver budgets count awake time even across suspend and clock changes.
+    if os.name=='nt':
+        import ctypes
+        t=ctypes.c_ulonglong()
+        if ctypes.windll.kernel32.QueryUnbiasedInterruptTime(ctypes.byref(t)):return t.value*1e-7
+    return time.monotonic()
 def run(d,xml,info):
     try:
         import nativecheck
@@ -25,13 +32,18 @@ def run(d,xml,info):
         (folder/'verification.json').write_text(json.dumps(info['verification'],indent=2))
         log=folder/'solver.log'
         with log.open('w') as fp:
-            state['limit']=d['steps'];state['started']=time.time()
-            proc=subprocess.Popen([EXE,'model.xml','--numThreads=2'],cwd=folder,stdout=fp,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+            state['limit']=d['steps'];state['started']=time.time();started=active_time()
+            threads=int(d.get('threads',2))
+            need(1<=threads<=min(12,os.cpu_count() or 2),'Choose a valid local thread count.')
+            info['threads']=threads
+            proc=subprocess.Popen([EXE,'model.xml','--numThreads='+str(threads)],cwd=folder,stdout=fp,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
             while proc.poll() is None:
+                if active_time()-started>7200:
+                    proc.terminate();proc.wait();raise ValueError('Local solve stopped after two hours. Refine the domain or step budget.')
                 if cancel.wait(.3):
                     proc.terminate();proc.wait();state.update(stage='cancelled');return
                 state['log']=log.read_text(errors='replace')[-1200:]
-                if re.search(r'(?im)unused primitive[^\n]*property:\s*(?:drive|load\d+|[iu]\d+)!?',state['log']):
+                if re.search(r'(?im)unused primitive[^\n]*property:\s*(?:drivem?|loadm?\d+|[iu]m?\d+)!?',state['log']):
                     proc.terminate();proc.wait()
                     raise ValueError('openEMS ignored a source, load or probe. Check port coordinates and grid alignment.')
                 try:
@@ -45,22 +57,28 @@ def run(d,xml,info):
             state['log']=log.read_text(errors='replace')[-1700:]
             need(proc.returncode==0,'Solver failed. Review solver.log.')
         state['stage']='processing'
-        need(not re.search(r'(?im)unused primitive[^\n]*property:\s*(?:drive|load\d+|[iu]\d+)!?',log.read_text(errors='replace')),'Native drive or probe ignored. Check grid alignment.')
+        need(not re.search(r'(?im)unused primitive[^\n]*property:\s*(?:drivem?|loadm?\d+|[iu]m?\d+)!?',log.read_text(errors='replace')),'Native drive or probe ignored. Check grid alignment.')
         rows=analyze(folder,d)
         lines=log.read_text(errors='replace').splitlines()
         warnings=[s for s in lines if any(k in s.lower() for k in ['warning','unused','error','abort'])]
         energy=[s.split('(')[-1].split('dB')[0].replace(' ','') for s in lines if 'Energy:' in s and 'dB' in s]
-        if not checks.decay(lines):warnings.append('Final logged energy does not confirm −50 dB decay. Check convergence and extend the run.')
+        if not quality.ended('\n'.join(lines)):warnings.append('Final logged energy does not confirm −50 dB decay. Check convergence and extend the run.')
         if max(sum(q[0]**2+q[1]**2 for q in row[3:]) for row in rows)>1.01:warnings.append('Power balance exceeds unity. Check port and grid before use.')
         if all(abs(row[2+d.get('active',1)][2])<.05 for row in rows):warnings.append('Near-total reflection across sweep. Inspect port contacts, wire discretization and shorts.')
-        result=dict(rows=rows,info=info,warnings=warnings,project=d,folder=folder.name)
+        import hashlib
+        version=re.search(r'openEMS[^\n]*version\s+(\S+)',log.read_text(errors='replace'),re.I)
+        info['provenance']=dict(solver='openEMS',version=version[1] if version else 'unknown',geometrySHA256=hashlib.sha256(json.dumps(d,sort_keys=True,separators=(',',':')).encode()).hexdigest(),meshSHA256=hashlib.sha256((folder/'model.xml').read_bytes()).hexdigest(),frequencyUnit='GHz',lengthUnit='mm',impedanceUnit='ohm',revision=1)
+        result=dict(rows=rows,info=info,warnings=warnings,project=d,folder=folder.name,quality=quality.assess(rows,d,'\n'.join(lines)))
         if d.get('fields'):
             try:
                 import radiation
                 result['radiation']=radiation.compute(folder,d,EXE)
             except Exception as e:warnings.append('Radiation processing failed: '+str(e))
         if result.get('radiation',{}).get('efficiency',0)>1.0:warnings.append('Field power exceeds accepted power. Refine before using gain.')
-        (folder/'result.json').write_text(json.dumps(result))
+        result['evidence']=quality.evidence(result)
+        temp=folder/'result.tmp'
+        temp.write_text(json.dumps(result),encoding='utf8')
+        temp.replace(folder/'result.json')
         checks.record(folder,'done')
         state.update(stage='done',result=result)
     except Exception as exc:state.update(stage='error',error=str(exc))
@@ -92,6 +110,7 @@ def local_model(req):
             if k in ('index','count','rows'):need(type(obj[k]) is int,'Integer required')
     else:build(obj)
     return obj
+ONLINE_ONLY=(HOME/'online.preview').exists()
 class Service(BaseHTTPRequestHandler):
     def answer(self,obj,code=200):
         data=json.dumps(obj,allow_nan=False).encode() if not isinstance(obj,bytes) else obj
@@ -105,11 +124,19 @@ class Service(BaseHTTPRequestHandler):
             need(self.headers.get('Host')==self.server.host and self.headers.get('Origin')=='http://'+self.server.host and self.headers.get('Content-Type')=='application/json','Only local workbench requests allowed')
             size=int(self.headers.get('Content-Length',0));need(0<size<=2000000,'Request must be at most 2 MB')
             obj=json.loads(self.rfile.read(size))
+            if ONLINE_ONLY:
+                need(self.path not in ('/localModels','/ai','/researchDraft','/size'),'Research feature. Open the research edition to use this tool.')
+                if self.path=='/designer':
+                    need(not obj.get('paper'),'Paper reconstruction is experimental and disabled in the preview.')
+                    need(obj.get('action') in ('block','requirements') or obj.get('provider') in ('chatgpt','api','groq','router'),'Online preview requires a supported hosted provider.')
             if self.path=='/native':
                 from native_host import request
                 mode=obj['mode']
-                need(mode in ('cad','activate','build','assemble','studio','inspect'),'Unknown native operation')
+                need(mode in ('cad','activate','build','assemble','studio','inspect','generated'),'Unknown native operation')
                 project=obj.get('project')
+                if mode=='generated':
+                    import construction
+                    construction.compile_model(project['construction'],{},step='native')
                 if mode in ('build','assemble'):
                     need(len(project['objects'])<=64,'At most 64 parts per CAD assembly')
                     build(project,geometry_only=mode=="build")
@@ -126,10 +153,13 @@ class Service(BaseHTTPRequestHandler):
                 return self.answer({'models':[x for x in providers.local_ready() or [] if 'cloud' not in x.lower()]})
             if self.path=='/providers':
                 import providers
-                return self.answer(providers.status())
+                return self.answer(providers.status(not ONLINE_ONLY))
             if self.path=='/lastDraft':
                 import design_service
                 return self.answer(design_service.latest())
+            if self.path=='/agentStatus':
+                import design_service
+                return self.answer(dict(phase=design_service.status(obj.get('job'))))
             if self.path=='/designer':
                 import design_service
                 return self.answer(design_service.propose(obj))
@@ -156,9 +186,16 @@ class Service(BaseHTTPRequestHandler):
                 with sqlite3.connect(HOME/'runs'/'history.sqlite') as db:
                     row=db.execute('SELECT result FROM runs WHERE id=?',(obj['id'],)).fetchone()
                     need(row and row[0],'Run unavailable')
-                    result=json.loads(row[0]);result['study']=obj['study']
+                    result=json.loads(row[0]);result['study']=quality.study(db,obj)
+                    result['evidence']=quality.evidence(result)
                     db.execute('UPDATE runs SET result=? WHERE id=?',(json.dumps(result),obj['id']))
-                return self.answer({})
+                run_id=obj['id']
+                if re.fullmatch(r'[0-9]{8}-[0-9]{6}-[a-z0-9_]{8}',run_id):
+                    path=HOME/'runs'/run_id/'result.json'
+                    if path.is_file():
+                        with tempfile.NamedTemporaryFile(mode='w',dir=path.parent,delete=False,encoding='utf8') as tmp:json.dump(result,tmp)
+                        Path(tmp.name).replace(path)
+                return self.answer(result['study'])
             if self.path=='/solid':
                 with tempfile.TemporaryDirectory() as td:
                     root=Path(td)
@@ -181,8 +218,27 @@ class Service(BaseHTTPRequestHandler):
                 import research
                 return self.answer(research.literature(obj) if self.path=='/literature' else research.draft(obj))
             if self.path=='/ai':return self.answer(local_model(obj))
+            if self.path=='/construction':
+                import construction
+                if obj.get('action')=='cadReview':
+                    return self.answer(construction.compile_model(obj['model'],{},'review'))
+                if obj.get('action') =='step':
+                    project=obj['project']
+                    construction.check(project)
+
+                    return self.answer(construction.compile_model(project['construction'],project,True))
+                return self.answer(construction.compile_model(obj['model'],obj['settings']))
+            if self.path=='/size':
+                if obj['project'].get('construction'):
+                    import construction
+                    return self.answer(construction.resize(obj))
+                import sizing
+                return self.answer(sizing.candidate(obj))
             if self.path=='/parameter':
                 import parametric
+                if obj['project'].get('construction'):
+                    import construction
+                    return self.answer(construction.resize(dict(project=obj['project'],factors={obj['key']:obj['factor']})))
                 return self.answer(parametric.trial(obj))
             if self.path=='/dimensions':
                 import dimensions

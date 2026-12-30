@@ -46,7 +46,7 @@ function pipe(a,b,r,mat){
 }
 function object3D(o,i,frequency=project.freq){
  const group=new T.Group(),port=o.type==='port',base=color(o);
- const mat=new T.MeshStandardMaterial({color:base,roughness:.45,metalness:o.er?.08:.28,side:T.DoubleSide,transparent:!!o.er,opacity:o.er?.68:1,depthWrite:!o.er,polygonOffset:true,polygonOffsetFactor:-i*.5,polygonOffsetUnits:-i,emissive:port?0xff2244:0,emissiveIntensity:.45});
+ const mat=new T.MeshStandardMaterial({color:base,roughness:.45,metalness:o.er?.08:.28,side:T.DoubleSide,transparent:!!o.er,opacity:o.er?.68:1,depthWrite:!o.er,polygonOffset:true,polygonOffsetFactor:0,polygonOffsetUnits:o.er?1:port?-2:-1,emissive:port?0xff2244:0,emissiveIntensity:.45});
  const lineMat=new T.LineBasicMaterial({color:i===selected?0xfcffff:o.er?0x51cebb:0xffcb83,transparent:true,opacity:i===selected?.98:.65});
  function add(m){
    m.userData.index=i;m.renderOrder=i;group.add(m);
@@ -62,7 +62,11 @@ function object3D(o,i,frequency=project.freq){
   m.position.setComponent(axis,o.z);add(m)
  }else if(o.type==='wire'){
   for(let j=1;j<o.pts.length;j++)add(pipe(o.pts[j-1],o.pts[j],o.r,mat))
- }else add(pipe(o.a,o.b,port?Math.max(.00001,299.792458/frequency*.003):o.r,mat));
+ }else {
+  const radius=port?Math.max(.00001,299.792458/frequency*.003):o.r
+  add(pipe(o.a,o.b,radius,mat))
+  if(port&&o.symmetric)add(pipe(o.b,o.b.map((x,j)=>2*x-o.a[j]),radius,mat))
+ }
  return group
 }
 function validate(d){
@@ -100,11 +104,16 @@ function rebuild(reset=true){
  $('span').value=+(project.span*100).toFixed(6);$('center').value=project.freq;
  $('parts').textContent=items.length;
  $('list').innerHTML=project.objects.map((o,i)=>'<button class="item '+(selected===i?'sel':'')+'" id="part'+i+'"><i style="background:'+color(o)+'"></i><span>'+esc(o.name)+'</span><code>'+o.type+'</code></button>').join('');
- items.forEach((_,i)=>click('part'+i,()=>select(i)));properties()
+ items.forEach((_,i)=>click('part'+i,()=>select(i)));properties();window.cadRefresh?.()
 }
 function select(i){stopReplay();selected=i;rebuild(false);$('part'+i)?.scrollIntoView({block:'nearest'})}
 function set(d,index=0,reset=true,animate=false){
- validate(d);history.push(project);if(history.length>45)history.shift();future.length=0;abort();project=d;selected=index;revision++;rebuild(reset);if(animate)replay();stale()
+ validate(d)
+ if(d.construction&&project.construction&&d.constructionHash===project.constructionHash&&JSON.stringify(d.objects)!==JSON.stringify(project.objects)){
+  if(!confirm('This edit changes the generated geometry. Detach the operation history and edit a static copy? Undo restores the linked model.'))return
+  delete d.construction;delete d.constructionHash;delete d.constructionVersion;delete d.cadStats;delete d.designSpec
+ }
+ history.push(project);if(history.length>45)history.shift();future.length=0;abort();project=d;selected=index;revision++;rebuild(reset);if(animate)replay();stale()
 }
 function stale(){window.studioEdited?.();syncDeck();if(!running)$('job').textContent='';if(result)plot()}
 for(const [id,from,to] of [['back',history,future],['next',future,history]])click(id,()=>{if(!from.length)return;abort();to.push(project);project=from.pop();selected=0;revision++;rebuild();stale()});
@@ -135,29 +144,93 @@ click('scaleModel',()=>{const f=window.prompt('Linear scale factor, including su
 for(const v of ['iso','top','front','fit'])click(v,()=>fit(v));
 click('grid',()=>{guides.visible=gridOn=!gridOn;draw()});click('outline',()=>{edges=!edges;rebuild(false)});
 function stopReplay(){
- if(clip)cancelAnimationFrame(clip.frame);clip=null;items.forEach(m=>m.visible=true);if(!brush)dispose(ghost);
+ if(clip){
+  cancelAnimationFrame(clip.frame)
+  clip.reset?.()
+ }
+ clip=null;items.forEach(m=>m.visible=true);if(!brush)dispose(ghost)
  $('pointer').hidden=$('pause').hidden=true;$('replay').textContent='▷ Replay build';$('tip').textContent='';draw()
 }
-function replay(){
- if(!items.length)return;stopReplay();abort();
- const state=clip={t:0,start:performance.now(),duration:Math.min(15000,900+items.length*770),paused:false};
- $('pause').hidden=$('pointer').hidden=false;$('pause').textContent='Pause';$('replay').textContent='Finish';
+function replay(changed=null){
+ if(!items.length)return
+ stopReplay();abort()
+ const names=new Map(),ops=project.construction?.operations||[]
+ project.objects.forEach((o,i)=>{
+   const id=o.operationId||'body'+i
+   if(!names.has(id))names.set(id,[])
+   names.get(id).push(i)
+ })
+ const order=new Map(ops.map((o,i)=>[o.id,i]))
+ const rows=[...names].filter(([id])=>!changed||changed.has(id)).sort(([a],[b])=>(order.get(a)??1e6)-(order.get(b)??1e6))
+ if(!rows.length)return
+ const cursor=$('pointer'),tag=cursor.querySelector('b'),tip=$('tip')
+ const buttons=Array.from(document.querySelectorAll('#cadFeatures button'))
+ const line=new T.Line(new T.BufferGeometry(),new T.LineBasicMaterial({color:0x60ffdc,depthTest:false,depthWrite:false,transparent:true}))
+ line.renderOrder=5000;ghost.add(line)
+ let highlighted=[],active=-1,last=null,points=[],trail,treeButton
+ const clear=()=>{
+  for(const [m,old] of highlighted)m.emissive.copy(old)
+  highlighted=[];treeButton?.classList.remove('ai-active')
+ }
+ const state=clip={t:0,start:performance.now(),duration:Math.min(24000,Math.max(2200,rows.length*1550)),paused:false,reset:()=>{clear();tag.textContent='ButterflAI';cursor.classList.remove('ai-tracing')}}
+ $('pause').hidden=cursor.hidden=false;$('pause').textContent='Pause';$('replay').textContent='Finish'
+ const pathFor=o=>{
+  if(o.pts){
+    const v=o.pts.map(p=>vec(p.length===2?planeWorld(o,p,o.z):p))
+    if(o.type==='polygon')v.push(v[0])
+    return v
+  }
+  if(o.type!=='box')return [vec(o.a),vec(o.b)]
+  const a=o.a,b=o.b,indices=[0,1,2].sort((i,j)=>Math.abs(b[j]-a[j])-Math.abs(b[i]-a[i]))
+  const [i,j,k]=indices
+  const corner=(u,v,w)=>{const q=a.slice();if(u)q[i]=b[i];if(v)q[j]=b[j];if(w)q[k]=b[k];return vec(q)}
+  const ring=w=>[[0,0],[1,0],[1,1],[0,1],[0,0]].map(([x,y])=>corner(x,y,w))
+  return a[k]===b[k]?ring(0):[...ring(0),...ring(1)]
+ }
+ const highlight=(id,indices,idx)=>{
+  clear();treeButton=buttons[order.get(id)]
+  if(treeButton){treeButton.classList.add('ai-active');const parent=treeButton.closest('details');if(parent?.open)parent.scrollTop=treeButton.offsetTop-parent.offsetTop-36}
+  const op=ops[order.get(id)],o=project.objects[indices[0]]
+  const action=changed?'Edit':o.type==='port'?'Connect':op?.tool==='cut'?'Cut':'Build'
+  tag.textContent=action+' · '+(o.operationId||o.name)
+  tip.textContent='Construction replay   '+(idx+1)+' / '+rows.length+'   ·   '+(op?.tool||o.type)+'   ·   '+(o.operationId||o.name)
+  points=indices.slice(0,70).flatMap(j=>pathFor(project.objects[j]))
+  trail=new Float32Array(points.length*3)
+  line.geometry.dispose();line.geometry=new T.BufferGeometry()
+  line.geometry.setAttribute('position',new T.BufferAttribute(trail,3))
+  line.frustumCulled=false
+  for(const j of indices)items[j].traverse(obj=>{
+    const m=obj.material
+    if(m?.emissive){highlighted.push([m,m.emissive.clone()]);m.emissive.setHex(0x085452)}
+  })
+ }
+ const ease=x=>x*x*(3-2*x)
  function frame(now){
-   if(!state.paused)state.t=Math.max(0,(now-state.start)/state.duration);
+   if(clip!==state)return
+   if(!state.paused)state.t=Math.max(0,(now-state.start)/state.duration)
    if(state.t>=1){stopReplay();return}
-   const n=state.t*items.length,i=Math.floor(n),u=n-i,o=project.objects[i];
-   items.forEach((m,j)=>{m.visible=j<i||j===i&&u>.94});draw();
-   const pts=o.pts?o.pts.map(p=>vec(p.length===2?[...p,o.z]:p)):[vec(o.a),vec(o.b)];
-   if(o.type==='polygon')pts.push(pts[0]);
-   if(o.type==='box'){const [a,b]=pts;pts.splice(1,1,vec([b.x,a.y,a.z]),vec([b.x,b.y,a.z]),vec([a.x,b.y,a.z]),a,b)}
-   const q=u*(pts.length-1),j=Math.floor(q),end=pts[j].clone().lerp(pts[j+1],q-j),p=end.clone().project(camera);
-   dispose(ghost);
-   ghost.add(new T.Line(new T.BufferGeometry().setFromPoints([...pts.slice(0,j+1),end]),new T.LineBasicMaterial({color:0x65ffdc,depthTest:false})));draw();
-   $('pointer').style.left=(p.x+1)*50+'%';$('pointer').style.top=(1-p.y)*50+'%';$('tip').textContent=(i+1)+' / '+items.length+' · '+o.name;
-   state.frame=requestAnimationFrame(frame)
+   const n=state.t*rows.length,i=Math.floor(n),u=n-i,[id,indices]=rows[i]
+   if(i!==active){
+     if(points.length)last=points.at(-1).clone()
+     active=i;highlight(id,indices,i)
+     rows.forEach(([,members],k)=>members.forEach(j=>{items[j].visible=k<i}))
+   }
+   const progress=ease(Math.min(1,Math.max(0,(u-.18)/.62)))
+   const pos=progress*(points.length-1),j=Math.min(points.length-2,Math.floor(pos))
+   const end=u<.18&&last?last.clone().lerp(points[0],ease(u/.18)):points[j].clone().lerp(points[j+1],pos-j)
+   for(let l=0;l<=j;l++)points[l].toArray(trail,l*3)
+   end.toArray(trail,(j+1)*3);line.geometry.attributes.position.needsUpdate=true
+   line.geometry.setDrawRange(0,u<.18?0:j+2)
+   indices.forEach((x,k)=>items[x].visible=!!changed||u>=.8||indices.length>1&&k<progress*indices.length)
+   cursor.classList.toggle('ai-tracing',u>=.18&&u<.85)
+   const p=end.project(camera)
+   cursor.style.left=(p.x+1)*50+'%';cursor.style.top=(1-p.y)*50+'%'
+   tag.style.left=p.x>.4?'-105%':'0'
+   draw();state.frame=requestAnimationFrame(frame)
  }
  state.frame=requestAnimationFrame(frame)
 }
+
 click('pause',()=>{clip.paused=!clip.paused;clip.start=performance.now()-clip.t*clip.duration;$('pause').textContent=clip.paused?'Resume':'Pause'});
 click('replay',()=>clip?stopReplay():replay());
 const ray=new T.Raycaster();let start;
@@ -167,37 +240,74 @@ function coordinates(p,h=0){const [i,j,k]=planeAxes(),v=[];v[i]=p[0];v[j]=p[1];v
 function xy(e){aim(e);const p=new T.Vector3(),s=val('snap'),[i,j,k]=planeAxes(),normal=[0,0,0];normal[k]=1
  if(s<=0||!ray.ray.intersectPlane(new T.Plane(vec(normal),-val('plane')),p))throw Error('Choose a view facing the work plane and positive snap.')
  return assist(e,p,i,j,k,s)}
-function abort(){brush='';path=[];dispose(ghost);$('tip').textContent='';orbit.enableRotate=true;canvas.style.cursor='';draw()}
+function drawModeState(){
+ const rect=['box','sheet'].includes(brush)
+ if($('rectDims')){
+  $('rectDims').hidden=!rect
+  $('extend').hidden=rect
+  $('exactLength').closest('.pair').style.display=rect?'none':''
+  $('rectDepth').parentElement.hidden=brush==='sheet'
+  $('rectDepth').value=val('height')>0?val('height'):5
+  const [i,j]=planeAxes()
+  $('rectU').textContent='XYZ'[i]+' size · mm'
+  $('rectV').textContent='XYZ'[j]+' size · mm'
+  $('rectW').textContent='XYZ'[planeAxes()[2]]+' depth · mm'
+ }
+ const types=['box','polygon','wire','cylinder','port','line','sheet']
+ for(const b of document.querySelectorAll('#toolsLine [data-command]'))b.classList.toggle('drawing',!!brush&&types[b.dataset.command]===brush)
+ for(const [i,b] of Array.from($('brushes').children).entries())b.classList.toggle('drawing',!!brush&&types[i]===brush)
+}
+function abort(){if($('snapMark'))$('snapMark').hidden=true;brush='';path=[];drawModeState();dispose(ghost);$('tip').textContent='';orbit.enableRotate=true;canvas.style.cursor='';draw()}
 function preview(points){
  dispose(ghost);const pts=points.map(p=>vec(coordinates(p)));
+ if(pts.length===2&&['box','sheet'].includes(brush)){
+  const [a,b]=points, h=brush==='box'?val('height'):0
+  const ring=[a,[a[0],b[1]],b,[b[0],a[1]],a]
+  pts.splice(0,2,...ring.map(p=>vec(coordinates(p))))
+  if(h)pts.push(...ring.map(p=>vec(coordinates(p,h))))
+  const dr=Math.abs(b[0]-a[0]),ds=Math.abs(b[1]-a[1])
+  $('tip').textContent=brush+'   '+dr.toFixed(3)+' × '+ds.toFixed(3)+(h?' × '+h:'')+' mm'
+ }
  if(pts.length>1)ghost.add(new T.Line(new T.BufferGeometry().setFromPoints(pts),new T.LineBasicMaterial({color:0x65ffdc,depthTest:false})));
  for(const pt of pts){let m=new T.Mesh(new T.SphereGeometry(extent*.006),new T.MeshBasicMaterial({color:0x69ffcf,depthTest:false}));m.position.copy(pt);ghost.add(m)}draw()
 }
 function finish(){
- if(!brush)return;const z=val('plane'),h=val('height'),type=brush,o={type,name:type+' '+(items.length+1),er:['wire','port'].includes(type)?0:val('medium')};
+ if(!brush)return;const z=val('plane'),h=brush==='sheet'?0:val('height'),type=brush==='line'?'wire':brush==='sheet'?'box':brush,o={type,name:brush+' '+(items.length+1),er:['wire','port'].includes(type)?0:val('medium')};
+ if(brush==='box'&&!(h>0))throw Error('Choose a positive depth for a box, or use Sheet.')
+ if(type==='box'&&path.length===2&&path[0].some((v,i)=>v===path[1][i]))throw Error('Pick opposite corners with nonzero width and length.')
  if(type==='polygon'&&path.length>3&&path[0].every((v,i)=>v===path.at(-1)[i]))path.pop();if(path.length<(type==='polygon'?3:2))throw Error('Add more points.');
- if(type==='polygon'){if($('planeAxis').selectedIndex)throw Error('For vertical profiles use the Solid workshop');Object.assign(o,{pts:path,z,h})}
+ if(type==='polygon'){const normal=planeAxes()[2];Object.assign(o,{pts:normal===1?path.map(([x,z])=>[z,x]):path,z,h,normal})}
  else if(type==='wire')o.pts=path.map(p=>coordinates(p));
  else {o.a=coordinates(path[0]);o.b=coordinates(path[1],h)}
- if(['wire','cylinder'].includes(type))o.r=val('rad');
- const d=clone(project);delete d.recipe;d.objects.push(o);set(d,items.length,false)
+ if(['wire','cylinder'].includes(type)){
+  o.r=val('rad');if(!(o.r>0))throw Error('Enter a positive radius in mm.')
+ }
+ if(type==='port'&&o.a.filter((v,i)=>v!==o.b[i]).length!==1)throw Error('Align the port with one axis. Hold Shift for a straight feed.')
+ const d=clone(project);delete d.recipe;d.objects.push(o);const solid=brush==='box';set(d,items.length,false);if(solid)fit('iso')
 }
-for(const type of ['box','polygon','wire','cylinder','port']){
- const b=document.createElement('button');b.textContent='+ '+type;$('brushes').append(b);b.onclick=()=>{stopReplay();abort();fit(['top','front','right'][$('planeAxis').selectedIndex]);brush=type;orbit.enableRotate=false;canvas.style.cursor='crosshair';$('tip').textContent='Click the first point · '+type}
+for(const type of ['box','polygon','wire','cylinder','port','line','sheet']){
+ const b=document.createElement('button');b.textContent='+ '+({line:'Line',box:'Box',sheet:'Sheet',wire:'Wire path',polygon:'Polygon',cylinder:'Cylinder',port:'Port'}[type]);$('brushes').append(b);b.onclick=()=>{stopReplay();abort();fit(['top','front','right'][$('planeAxis').selectedIndex]);brush=type;drawModeState();orbit.enableRotate=false;canvas.style.cursor='crosshair'
+ if(type==='box'&&!(val('height')>0))$('height').value=5
+ if(type==='sheet'||type==='polygon'||type==='port'||type==='cylinder')$('height').value=0
+ $('tip').textContent=({line:'Line · Pick two endpoints · Shift locks 90°',box:'Box · Pick opposite corners · Set depth on the left',sheet:'Sheet · Pick opposite corners',wire:'Wire path · Pick points, then Enter',polygon:'Polygon · Pick points, then Enter'}[type]||'Click the first point · '+type)
+ $('planeAxis').scrollIntoView({block:'start'})}
 }
 canvas.addEventListener('pointerdown',e=>{start=[e.clientX,e.clientY]});
-canvas.addEventListener('pointermove',e=>{if(brush)try{const p=xy(e);$('tip').textContent=snapHint+' · '+p.join(', ')+' mm';preview([...path,p])}catch{}})
+canvas.addEventListener('pointermove',e=>{if(brush)try{const p=xy(e);drawSnapCue(p);$('tip').textContent=snapHint+' · '+p.join(', ')+' mm';preview([...path,p])}catch{}})
 canvas.addEventListener('pointerup',e=>{
  if(!start||e.button!==0||Math.hypot(e.clientX-start[0],e.clientY-start[1])>4)return;
  try{
-  if(brush){const point=xy(e);if(path.length&&point.every((t,i)=>t===path.at(-1)[i])&&!(['port','cylinder'].includes(brush)&&val('height')))return;path.push(point);preview(path);if(!['wire','polygon'].includes(brush)&&path.length>=2)finish()}
+  if(brush){const point=xy(e);if(path.length&&point.every((t,i)=>t===path.at(-1)[i])&&!(['port','cylinder'].includes(brush)&&val('height')))return;path.push(point);preview(path);if(!['wire','polygon'].includes(brush)&&path.length>=2)finish()
+   else if(path.length===1)$('tip').textContent='First point set · Pick the next point'}
   else{aim(e);const m=ray.intersectObjects(items,true).find(hit=>hit.object.isMesh&&hit.object.parent.visible);if(m)select(m.object.userData.index)}
- }catch(e){notify(e.message);abort()}
+ }catch(e){notify(e.message);if(brush&&path.length>=2){path.pop();preview(path)}else abort()}
 });
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&brush&&!$('modal').open&&!e.target.matches('input,textarea,select,button')){e.preventDefault();$('finish').click()}})
+$('planeAxis').addEventListener('change',()=>{if(brush){path=[];dispose(ghost);drawModeState();fit(['top','front','right'][$('planeAxis').selectedIndex])}})
 click('finish',finish);click('abort',abort);click('blank',()=>set(model(17)));
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){abort();stopReplay()}});
 function switchMode(k){
- mode=k;abort();stopReplay();tab(k==='manual'?'Draw':k==='expert'?'Simulation':'Model')
+ mode=k;window.cadRefresh?.();abort();stopReplay();tab(k==='manual'?'Draw':k==='expert'?'Simulation':'Model')
  for(const id of ['general','manual','expert'])$(id).classList.toggle('sel',id===k)
  $('guided').hidden=k==='manual';$('templates').hidden=k!=='general';$('manualTools').hidden=k==='general'
  $('labPanel').classList.toggle('activeLab',k==='expert');advancedView(k==='expert')
@@ -322,7 +432,9 @@ function jsonEditor(d,title){
 }
 click('edit',()=>jsonEditor(project,'Edit project'));
 function load(fn){
- const f=$('file');f.value='';f.accept='.json';f.onchange=async()=>{if(!f.files.length)return;try{if(f.files[0].size>5000000)throw Error('5 MB file limit');fn(JSON.parse(await f.files[0].text()))}catch(e){notify(e.message)}};f.click()
+ const f=$('file');f.value='';f.accept='.json';f.onchange=async()=>{if(!f.files.length)return;try{if(f.files[0].size>5000000)throw Error('5 MB file limit');const incoming=JSON.parse(await f.files[0].text())
+ for(const r of (Array.isArray(incoming?.columns)?incoming.columns:[incoming]))if(r?.rows){delete r.study;delete r.evidence;delete r.quality;r.imported=true}
+ fn(incoming)}catch(e){notify(e.message)}};f.click()
 }
 click('open',()=>load(d=>{
  if(d.kind==='ButterflAI-network-v1'){restoreNetwork(d.columns);return}
@@ -350,7 +462,7 @@ click('save',()=>{
  const name=project.name.replace(/[^A-Za-z0-9_-]/g,'_');
  click('jsonOut',()=>save(name+'.json',JSON.stringify(project,null,2)));
  click('xmlOut',async()=>save(name+'.xml',(await api('mesh',project)).xml));
- click('stepProject',async()=>{const b=$('stepProject');b.textContent='Building STEP…';b.disabled=true;const a=await api('solid',{assembly:project});save(name+'.step',Uint8Array.from(atob(a.step),c=>c.charCodeAt(0)));b.textContent=a.count+' shapes exported';b.disabled=false})
+ click('stepProject',async()=>{const b=$('stepProject');b.textContent='Building STEP…';b.disabled=true;const a=project.construction?await api('construction',{action:'step',project}):await api('solid',{assembly:project});save(name+'.step',Uint8Array.from(atob(a.step),c=>c.charCodeAt(0)));b.textContent=a.count+' shapes exported';b.disabled=false})
  click('stl',()=>save(name+'.stl',new STLExporter().parse(group)));
  click('png',()=>{draw();canvas.toBlob(b=>save(name+'.png',b))})
 });
@@ -391,10 +503,20 @@ function checkResult(r){
 function plot(reflow=false){
  if(!result)return;
  if(reflow!==true)window.refreshLayout?.();
- if(result.study&&JSON.stringify(result.project)===JSON.stringify(project)&&Array.isArray(result.study.rows))$('levels').textContent=result.study.rows.map(x=>x.res+' c/λ · '+Number(x.f).toFixed(4)+' GHz · '+Number(x.db).toFixed(2)+' dB'+(x.delta==null?'':' · ΔS '+Number(x.delta).toFixed(4))).join('\n')+'\n'+result.study.note
+ if(result.study&&JSON.stringify(result.project)===JSON.stringify(project)&&Array.isArray(result.study.rows))$('levels').textContent=result.study.rows.map(meshStudyLine).join('\n')+'\n'+result.study.note
  const {rows,project:d,warnings}=result,old=JSON.stringify(d)!==JSON.stringify(project),num=rows[0].length-3,idx=Math.min(num,+$('receive')?.value||d.active),j=idx+2;
  const target=rows[50],best=rows.reduce((a,b)=>a[j][2]<b[j][2]?a:b);
  $('results').innerHTML='<div class="row spread"><b>'+esc(d.name)+(old?' · prior geometry/settings':'')+'</b><select id="receive">'+Array.from({length:num},(_,i)=>'<option value="'+(i+1)+'">S('+(i+1)+','+d.active+')</option>').join('')+'</select></div><canvas id="chart"></canvas><small id="reading"></small><p id="caution"></p><div class="row wide"><button id="csv">CSV</button><button id="s1p">S1P</button><button id="saveRun">Save run</button><button id="loadrun">Import run</button></div>';
+ const evidence=document.createElement('div')
+ const stable=!old&&!result.imported&&result.study?.verified&&result.study?.stable&&result.study.rows.at(-1)?.id===result.folder
+ const center=rows[50][2+d.active][2],quality=result.quality
+ evidence.style.cssText='margin:8px 0;padding:9px 12px;border-radius:6px;font-size:13px;line-height:1.5;background:#eef3fc;color:#142746'
+ evidence.textContent=[old?'Previous model or grid':null,quality?.decayed?'−50 dB decay confirmed':'Decay unconfirmed',stable?'Mesh stable · driven column':'Mesh convergence unconfirmed',quality?.edge?'Minimum at sweep edge · widen span':null,(center<=-10?'Meets':'Misses')+' −10 dB at '+d.freq+' GHz ('+center.toFixed(2)+' dB)',warnings.length?'Review solver warnings':null].filter(Boolean).join('   ·   ')
+ const band=rows.map(row=>row[d.active+2][2])
+ evidence.textContent+=' · '+rows[0][0].toFixed(3)+'–'+rows.at(-1)[0].toFixed(3)+' GHz · worst '+Math.max(...band).toFixed(2)+' dB · '+band.filter(x=>x<=-10).length+'/'+band.length+' samples ≤ −10 dB'
+ if(result.imported)evidence.textContent='Imported data · local verification unavailable. '+evidence.textContent
+ else if(result.info?.provenance)evidence.textContent+=' · openEMS '+result.info.provenance.version+' · mesh '+result.info.provenance.meshSHA256.slice(0,10)
+ $('chart').before(evidence)
  $('caution').textContent=[...new Set([...warnings,...(result.info?.warnings||[])])].join(' ')+' '+responseSummary(result);$('receive').value=idx;$('receive').onchange=plot;
  $('caution').style.color='#ffc880'
  $('results').firstChild.insertAdjacentHTML('beforeend','<button id="reportsBtn">Plots · VSWR · Smith</button><button id="rr">'+(result.radiation?'Fields & gain':'No fields · setup')+'</button>')
@@ -420,16 +542,16 @@ async function poll(){
  try{
   const s=await api('state');running=['running','processing'].includes(s.stage);
   $('backend').textContent=s.available?'● openEMS · local executable':'Bridge ready · solver not found';$('backend').className=s.available?'green':'';
-  $('solve').textContent=running?'Stop':'▶ Run 3D';log=s.log||'';reportLive(s);
+  $('solve').textContent=running?'Stop':'Simulate';log=s.log||'';reportLive(s);
   if(running){$('job').textContent=s.stage+' · '+(log.trim().split('\n').pop()||'Initializing');setTimeout(poll,1100)}
   else if(s.stage==='done'&&lastFolder!==s.result.folder){
-   lastFolder=s.result.folder;result=checkResult(s.result);$('job').textContent='Run saved · '+lastFolder;plot();if(portBatch)await matrixNext(s.result);else if(tuning)await stepTune(s.result);else if(study?.active)await continueStudy(s.result)
-  }else if(s.stage==='error'||s.stage==='cancelled'){if(study)study.active=false;portBatch=null;tuning=null;$('job').textContent=s.error||'Stopped'}
+   lastFolder=s.result.folder;result=checkResult(s.result);$('job').textContent='Run saved · '+lastFolder;plot();if(portBatch)await matrixNext(s.result);else if(tuning?.sizing)await sizeStep(s.result);else if(tuning)await stepTune(s.result);else if(study?.active)await continueStudy(s.result)
+  }else if(s.stage==='error'||s.stage==='cancelled'){if(study)study.active=false;portBatch=null;if(tuning?.sizing)sizeStatus(s.error||'Sizing stopped');tuning=null;$('job').textContent=s.error||'Stopped'}
  }catch(e){$('backend').textContent='Bridge disconnected';notify(e.message);if(running)setTimeout(poll,3000)}
 }
 $('job').onclick=()=>{if(log)modal('Solver log','<pre>'+esc(log)+'</pre>')};
 click('solve',async()=>{
- if(running){if(study)study.active=false;portBatch=null;tuning=null;$('tuneLog').textContent='';await api('stop');return}
+ if(running){if(study)study.active=false;portBatch=null;if(tuning?.sizing)sizeStatus('Sizing cancelled. Original retained.');tuning=null;await api('stop');return}
  await verifyDesign(true)
 });
 $('help').title='Studio handbook and limitations';
@@ -439,6 +561,7 @@ studioLogo.title='Play butterfly films · closing and opening alternate';studioL
 
 let tuning=null;
 click('tune',()=>{
+ if(project.construction){window.cadTune();return}
  if(!online)throw Error('Start the Python bridge and install openEMS first.');
  if(running||portBatch||tuning||study?.active)throw Error('Wait for the current run.');
  modal('Full-wave Bayesian tuning','<p>Minimize center-frequency reflection within a bounded range. Axis scaling changes coordinates only. Wire radius changes all wire radii together. The first solve uses the current dimensions. If a different scale wins, four additional solves recheck both designs on two finer grids. Later trials train a Gaussian process on openEMS results. Review fabrication constraints and efficiency separately.</p><div class="pair"><label>Solves (4–16)<input type="number" id="budgetEM" value="5"></label><label>Range ± %<input type="number" id="rangeEM" value="15"></label></div><label>Parameter<select id="targetEM"><option value="all">Uniform scale</option><option value="0">X extent</option><option value="1">Y extent</option><option value="2">Z extent</option><option value="radius">Wire radius</option></select></label><button id="startEM" class="primary wide">Start solver loop</button>');
@@ -481,7 +604,7 @@ async function stepTune(r){
       const minimum=o=>o.run.rows.reduce((x,y)=>x[2+o.run.project.active][2]<y[2+o.run.project.active][2]?x:y)
       const x=minimum(a),y=minimum(b)
       const delta=Math.max(...a.run.rows.flatMap((row,i)=>row.slice(3).map((q,k)=>Math.hypot(q[0]-b.run.rows[i][k+3][0],q[1]-b.run.rows[i][k+3][1]))))
-      return delta<(t.d.deltaS||.02)&&Math.abs(x[0]/y[0]-1)<.01&&Math.abs(a.db-b.db)<.5&&Math.abs(x[2+a.run.project.active][2]-y[2+b.run.project.active][2])<.5&&![a.run.rows[0],a.run.rows[100],b.run.rows[0],b.run.rows[100]].includes(x)&&![b.run.rows[0],b.run.rows[100]].includes(y)
+      return delta<(t.d.deltaS||.02)&&Math.abs(x[0]/y[0]-1)<.005&&a.run.rows.every((v,i)=>Math.abs(v[2+a.run.project.active][2]-b.run.rows[i][2+b.run.project.active][2])<1)&&Math.abs(a.db-b.db)<.5&&Math.abs(x[2+a.run.project.active][2]-y[2+b.run.project.active][2])<.5&&![a.run.rows[0],a.run.rows[100],b.run.rows[0],b.run.rows[100]].includes(x)&&![b.run.rows[0],b.run.rows[100]].includes(y)
     },won=checks.length===4&&checks[1].score<checks[0].score&&checks[3].score<checks[2].score&&stable(checks[0],checks[2])&&stable(checks[1],checks[3]);
     const chosen=checks.length===0?screening[0]:checks[2+Number(won)];
     const note=won?'Candidate improved on all three grids. Further convergence testing still required.':checks.length?'Rejected. The gain reversed or the last two grids were not stable. Keep the original design.':'No improvement in the sampled designs.';
@@ -551,16 +674,43 @@ click('patternCAD',()=>{
  for(const id of ['repeat','reflect'])click(id,()=>{let d=clone(project),a=$('axis').selectedIndex,n=id==='reflect'?1:val('copies');if(!Number.isInteger(n)||n<1||n>64)throw Error('Choose 1–64 copies')
  for(let i=1;i<=n;i++){let o=clone(d.objects[selected]);o.name+=' · '+i;move(o,(x,j)=>j!==a?x:id==='reflect'?-x:x+i*val('dist'));if(o.type==='polygon'&&a===2&&id==='reflect')o.z-=o.h||0;d.objects.push(o)}set(d,d.objects.length-1);$('modal').close()})
 })
+const feeds13=document.createElement('button')
+feeds13.textContent='Feed setup';feeds13.className='wide';feeds13.id='feedSetup';panel.prepend(feeds13)
+click('feedSetup',()=>{
+ const d=clone(project),ports=d.objects.filter(o=>o.type==='port')
+ if(!ports.length)throw Error('Add a feed across a metal gap first.')
+ modal('Feed setup','<p>Single gap uses the two marker endpoints. Paired returns mirror the first terminal across the second. Place the first terminal on the outer metal and the second on the center strip. Two equal loads share the reference impedance.</p>'+ports.map((o,i)=>'<label>Port '+(i+1)+' · '+esc(o.name)+'<select id="return'+i+'"><option value="one">Single lumped gap</option><option value="pair" '+(o.symmetric?'selected':'')+'>Two symmetric return gaps</option></select></label><label>DC continuity<select id="dcPath'+i+'"><option value="unknown">Check and warn if connected</option><option value="isolated" '+(o.dcReturn===false?'selected':'')+'>Must be isolated</option><option value="return" '+(o.dcReturn===true?'selected':'')+'>Intentional return around gap</option></select></label>').join('')+'<p>Choose intentional return only for a known conductive route around the gap. Metal bridging the drive axis still fails. Ideal excitation only. Verify the physical feed and matching network separately.</p><button class="primary wide" id="acceptFeed">Check contacts and apply</button><p id="feedMsg"></p>')
+ $('acceptFeed').onclick=async()=>{
+ const status=$('feedMsg'),button=$('acceptFeed'),rev=revision
+ button.disabled=true;status.textContent='Checking conductor connections…'
+ try{
+  ports.forEach((o,i)=>{if($('return'+i).value==='pair')o.symmetric=true;else delete o.symmetric
+   const dc=$('dcPath'+i).value
+   if(dc==='unknown')delete o.dcReturn
+   else o.dcReturn=dc==='return'
+   if(o.symmetric&&o.dcReturn)throw Error('Symmetric gaps require an isolated center conductor.')
+  })
+  const {report}=await api('verify',d)
+  if(report.errors.length)throw Error(report.errors.join(' '))
+  if(revision!==rev||!button.isConnected||!$('modal').open)return
+  set(d,0,true,false);$('modal').close();notify('Feed geometry checked. Run a new sweep to evaluate the impedance.')
+ }catch(e){status.textContent=e.message}finally{button.disabled=false}
+ }
+})
 click('ledger',async()=>{
  let items=await api('history')
  modal('Local run archive',items.map((r,i)=>'<button class="wide" id="past'+i+'">'+esc(r[1]||'Project')+' · '+esc(r[0])+' · '+esc(r[2])+'</button>').join('')||'No runs yet')
  items.forEach(([id],i)=>click('past'+i,async()=>{result=checkResult(await api('recall',{id}));set(result.project);plot();$('modal').close()}))
 })
 let study=null
+function meshStudyLine(x){
+ const value=(v,n)=>Number.isFinite(v)?v.toFixed(n):'—'
+ return x.res+' c/λ  ·  '+(x.nodes?x.nodes.toLocaleString()+' nodes  ·  ':'')+value(x.f,4)+' GHz  ·  '+value(x.db,2)+' dB min'+(x.decayed==null?'':x.decayed?'  ·  Decay reached':'  ·  Decay unconfirmed')+'\nCenter '+value(x.center,2)+' dB  ·  Worst '+value(x.worst,2)+' dB  ·  ΔS '+value(x.delta,4)+'  ·  Sweep change '+value(x.drift,2)+' dB'
+}
 function levelReport(){
  if(!study)return
  const rows=study.rows
- $('levels').textContent=rows.map(x=>x.res+' c/λ   '+x.f.toFixed(4)+' GHz   '+x.db.toFixed(2)+' dB'+(x.delta==null?'':' · ΔS '+x.delta.toFixed(4))).join('\n')+'\n'+study.note
+ $('levels').textContent=rows.map(meshStudyLine).join('\n')+'\n'+study.note
 }
 click('refine',async()=>{
  if(running||portBatch||tuning||study?.active)throw Error('Solver busy')
@@ -574,16 +724,17 @@ async function continueStudy(run){
  let s=study
  if(JSON.stringify(project)!==JSON.stringify(s.d)){s.active=false;s.note='Stopped after project edit';levelReport();return}
  if(run){
- let delta=s.prev?Math.max(...run.rows.flatMap((row,i)=>row.slice(3).map((q,k)=>Math.hypot(q[0]-s.prev[i][k+3][0],q[1]-s.prev[i][k+3][1])))):null;s.prev=run.rows;let j=run.project.active+2,low=run.rows.reduce((a,b)=>a[j][2]<b[j][2]?a:b)
- s.rows.push({delta,id:run.folder,res:run.project.res,f:low[0],db:low[j][2]})
+ const previous=s.prev;let delta=s.prev?Math.max(...run.rows.flatMap((row,i)=>row.slice(3).map((q,k)=>Math.hypot(q[0]-s.prev[i][k+3][0],q[1]-s.prev[i][k+3][1])))):null;s.prev=run.rows;let j=run.project.active+2,low=run.rows.reduce((a,b)=>a[j][2]<b[j][2]?a:b)
+ const drift=previous?Math.max(...run.rows.map((r,i)=>Math.abs(r[j][2]-previous[i][j][2]))):null
+ s.rows.push({delta,drift,nodes:run.info.cells,decayed:run.quality?.decayed,worst:Math.max(...run.rows.map(row=>row[j][2])),id:run.folder,res:run.project.res,f:low[0],db:low[j][2],center:run.rows[50][j][2]})
  if(run.warnings.length||low===run.rows[0]||low===run.rows.at(-1)){s.note='Unresolved · warnings or band-edge minimum';s.active=false}
  }
  if(s.rows.length>=3&&s.active){
-  const [a,b]=s.rows.slice(-2),ok=Math.abs(a.f/b.f-1)<.01&&Math.abs(a.db-b.db)<.5&&b.delta<(s.d.deltaS||.02)
+  const [a,b]=s.rows.slice(-2),ok=b.drift<1&&a.decayed&&b.decayed&&Math.abs(a.center-b.center)<.5&&Math.abs(a.f/b.f-1)<.005&&Math.abs(a.db-b.db)<.5&&b.delta<(s.d.deltaS||.02)
   if(ok||s.rows.length>=s.levels.length){s.note=ok?'Stable last pair · driven column':'Not converged';s.active=false}
  }
  levelReport()
- if(!s.active){result.study={rows:s.rows,note:s.note,deltaS:s.d.deltaS||.02};await api('study',{id:result.folder,study:result.study});return}
+ if(!s.active){result.study={rows:s.rows,note:s.note,deltaS:s.d.deltaS||.02};try{result.study=await api('study',{id:result.folder,study:result.study});s.note=result.study.note;s.rows=result.study.rows;levelReport();if(JSON.stringify(project)===JSON.stringify(s.d))set(result.project,0,false,false);plot()}catch(e){result.study=null;s.note='Study could not be verified · '+e.message;levelReport()}return}
  try{let d={...s.d,res:s.levels[s.rows.length]};meshInfo(await api('run',d));running=true;await poll()}catch(e){s.active=false;s.note=e.message;levelReport()}
 }
 click('radiation',()=>{
@@ -832,6 +983,15 @@ click('analytical',()=>{
 })
 const designer=$('designNow'),briefInput=$('prompt'),answer=$('designerAnswer')
 briefInput.oninput=()=>{
+ const pair=briefInput.value.match(/(\d*\.?\d+)\s*(ghz|mhz)?\s*(?:-|–|—|to)\s*(\d*\.?\d+)\s*(ghz|mhz)\b/i)
+ if(pair&&$('bandLo')){
+   const GHz=(value,unit)=>Number(value)/(unit.toLowerCase()==='mhz'?1000:1)
+   const lo=GHz(pair[1],pair[2]||pair[4]),hi=GHz(pair[3],pair[4])
+   $('bandLo').value=lo;$('bandHi').value=hi;$('designGHz').value=(lo+hi)/2
+   $('sweepChoice').open=true;$('bandLo').dataset.auto='1';return
+ }
+ if($('bandLo')?.dataset.auto){$('bandLo').value='';$('bandHi').value='';delete $('bandLo').dataset.auto}
+
  const m=briefInput.value.match(/(\d+(?:\.\d+)?)\s*(GHz|MHz)\b/i)
  if(m)$('designGHz').value=Number(m[1])/(m[2].toLowerCase()==='mhz'?1000:1)
 }
@@ -844,7 +1004,12 @@ designer.onclick=async()=>{
  const update=()=>{let n=Math.floor((Date.now()-start)/1000);answer.textContent=(provider==='blueprint'?'Building geometry':n<4?'Sending brief to '+$('provider').selectedOptions[0].textContent:n<45?'Waiting for a checked geometry draft':'Still working · large designs can take several minutes')+' · '+n+' s'}
  update();const tick=setInterval(update,1000)
  try{
-  const data=await api(provider==='blueprint'?'blueprint':'designer',{prompt,freq,provider,...(provider==='blueprint'?{}:window.prepareDraft())})
+  const band=$('bandLo').value||$('bandHi').value?[+$('bandLo').value,+$('bandHi').value]:null
+  if(provider!=='blueprint'&&band&&!(band[0]>0&&band[1]>band[0]))throw Error('Enter both band edges in increasing order.')
+  if(provider!=='blueprint'){
+    for(const key of ['autoSize','bandLo','bandHi'])$(key).disabled=true
+  }
+  const data=await api(provider==='blueprint'?'blueprint':'designer',{prompt,freq,provider,band,...(provider==='blueprint'?{}:window.prepareDraft())})
   if(prompt!==briefInput.value.trim()||freq!==val('designGHz')||revision!==rev){answer.textContent='Request or model changed. Submit again to review.';return}
   const draft=data.project
   validate(draft)
@@ -857,15 +1022,18 @@ designer.onclick=async()=>{
   set(draft,0,true,false)
   const message=document.createElement('div')
   message.style.cssText='margin:8px 0;border-left:3px solid #357af6;padding:8px 10px;background:#eaf2ff;color:#122d54;border-radius:5px;line-height:1.45'
-  message.textContent='3D model ready · '+draft.objects.length+' parts · '+info.cells.toLocaleString()+' nodes. Choose Run 3D to simulate.'
+  message.textContent=data.route+' · '+provider+' · '+draft.objects.length+' parts · '+info.cells.toLocaleString()+' nodes · '+(data.dimensions||[]).length+' free dimensions.'
   const more=document.createElement('details'),summary=document.createElement('summary'),body=document.createElement('div')
   summary.textContent='Design assumptions and mesh checks'
   body.textContent=[data.assumptions,...new Set([...data.warnings,...report.warnings,...info.warnings])].join(' ')
   more.append(summary,body)
-  answer.replaceChildren(message,more)
-  notify('3D model ready. Native checks passed. Use Run 3D to simulate or Undo to restore the last model.')
+  const status=document.createElement('div'),reportBox=document.createElement('pre')
+  status.id='sizeStatus';reportBox.id='sizeReport';reportBox.hidden=true;reportBox.style.whiteSpace='pre-wrap'
+  answer.replaceChildren(message,status,reportBox,more)
+  await initialSize(data,report)
+  notify(tuning?.sizing?'Checking suggested dimensions with openEMS. Use Stop to cancel.':'Geometry and feed checked. Review the design before use.')
  }catch(e){answer.textContent=e.message+(provider!=='blueprint'&&!window.prepareDraft().repair&&/Design stopped.*(metal|port|gap|geometry|wire|radius)/i.test(e.message)?' Enable one repair in Settings and try again.':'')}
- finally{clearInterval(tick);$('connections').disabled=$('providerCheck').disabled=$('provider').disabled=designer.disabled=false}
+ finally{clearInterval(tick);for(const key of ['autoSize','bandLo','bandHi'])$(key).disabled=false;$('connections').disabled=$('providerCheck').disabled=$('provider').disabled=designer.disabled=false}
 }
 
 

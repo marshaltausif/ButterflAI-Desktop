@@ -19,10 +19,11 @@ def ensure_local():
    if local_ready() is not None:return
    if proc.poll() is not None:break
   raise ValueError('Ollama did not start on this PC. No model request sent.')
-def status():
+def status(include_local=True):
  import chat_designer
  try:
-  check=subprocess.run([chat_designer.client(),'login','status'],capture_output=True,text=True,timeout=12,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-  signed=not check.returncode and 'using ChatGPT' in check.stdout+check.stderr
- except Exception:signed=False
- return dict(chatgpt=signed,api=bool(os.getenv("OPENAI_API_KEY","").strip()),local=local_ready())
+  chat_designer.signed_client()
+  signed=True;message='Codex signed in · no API key needed'
+ except (ValueError,OSError) as exc:
+  signed=False;message=str(exc)
+ return dict(chatgpt=signed,codexMessage=message,api=bool(os.getenv("OPENAI_API_KEY","").strip()),local=local_ready() if include_local else None)

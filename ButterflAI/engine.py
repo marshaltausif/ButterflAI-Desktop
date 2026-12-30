@@ -17,6 +17,9 @@ def ends(b,p,q):
     for name,r in [('P1',p),('P2',q)]:tag(b,name,**dict(zip('XYZ',r)))
 import checks
 def build(d,*,geometry_only=False):
+    if 'construction' in d:
+        from construction import check as check_construction
+        check_construction(d)
     if any('formulas' in o for o in d['objects']):
         import dimensions
         objs=d['objects']
@@ -43,7 +46,7 @@ def build(d,*,geometry_only=False):
     props=tag(cs,'Properties')
     anchor=[set() for _ in range(3)]
     bounds=[[] for _ in range(3)]
-    ports=[]; perm=1;warnings=[]
+    ports=[]; extras={}; perm=1;warnings=[]
     def add(p,align=True,r=0):
         for j,x in enumerate(p):
             bounds[j].extend([x-r,x+r])
@@ -59,6 +62,12 @@ def build(d,*,geometry_only=False):
             # A zero-width source requires the identical decimal as its grid line.
             p,q=([float('%.13g'%round(x,7)) for x in end] for end in (p,q))
             need(p[j]!=q[j],'Port shorter than the coordinate precision.')
+            if o.get('symmetric'):
+                # a is an outer return, b the center signal. Mirror a about b.
+                a,b=point(o['a']),point(o['b'])
+                mirror=[round(2*y-x,7) for x,y in zip(a,b)]
+                add(mirror)
+                extras[len(ports)+1]=(q,mirror,j) if a[j]<b[j] else (mirror,p,j)
             ports.append((p,q,j));add(p);add(q)
             continue
         er=num(o.get('er',0),0,100)
@@ -120,18 +129,78 @@ def build(d,*,geometry_only=False):
         t=tag(props,kind,Name=name,**kw)
         ends(tag(tag(t,'Primitives'),'Box',Priority=9000),a,b)
     for i,(p,q,j) in enumerate(ports,1):
-        terminal('LumpedElement','load'+str(i),p,q,Direction=j,Caps=1,R=z0)
-        if i==active:terminal('Excitation','drive',p,q,Type=0,Excite=','.join('-1' if j==k else '0' for k in range(3)))
-        terminal('ProbeBox','u'+str(i),p,q,Type=0,Weight=-1)
-        mid=[(x+y)/2 for x,y in zip(p,q)]
-        terminal('ProbeBox','i'+str(i),mid,mid,Type=1,Weight=1,NormDir=j)
+        branches=[(p,q,j)]
+        if i in extras:branches.append(extras[i])
+        for k,(a,b,axis) in enumerate(branches):
+            sign=1 if k==0 else -1
+            suffix=('m' if k else '')+str(i)
+            terminal('LumpedElement','load'+suffix,a,b,Direction=axis,Caps=1,R=z0*len(branches))
+            if i==active:terminal('Excitation','drivem' if k else 'drive',a,b,Type=0,Excite=','.join(str(-sign) if h==axis else '0' for h in range(3)))
+            terminal('ProbeBox','u'+suffix,a,b,Type=0,Weight=-sign)
+            mid=[(x+y)/2 for x,y in zip(a,b)]
+            terminal('ProbeBox','i'+suffix,mid,mid,Type=1,Weight=sign,NormDir=axis)
     lam=299.792458/f
     pitch=lam/(res*(1+span))
-    checks.check(objects,ports,pitch,warnings)
+    checks.check(objects,ports+list(extras.values()),pitch,warnings)
+    import rfcheck
+    launch=rfcheck.launch(d)
+    warnings.extend(launch)
+    import requirements_ai,rf_features
+    tests=(d.get('designSpec') or {}).get('requirements',[])
+    if tests:
+        requirements_ai.validate(d,tests)
+        warnings.extend(rf_features.check_line(d,requirements_ai.values(tests)))
+    if extras or any('Third conductor' in w for w in launch):
+        problems=[w for w in launch if any(k in w for k in ('open stub','Estimated symmetric stripline','Third conductor','too narrow for impedance','Fewer than two through ties'))]
+        need(not problems,'G3 feed review required. '+' '.join(problems))
+
+    # Thin strip edge rule. Put one third of an edge cell inside the PEC
+    # instead of treating an entire additional grid line as metal.
+    if extras:
+        protected=[{v[k] for p,q,j in ports for v in (p,q)} for k in range(3)]
+        for o in objects:
+            if o['type'] not in ('box','polygon') or o.get('er'):continue
+            for port in (p for p in objects if p.get('symmetric') and p['type']=='port'):
+                b=port['b']
+                if not checks.touches(o,b):continue
+                normal=next(k for k in range(3) if port['a'][k]!=b[k])
+                if o['type']=='box':
+                    if o['a'][normal]!=o['b'][normal]:continue
+                    pairs=[(j,sorted([o['a'][j],o['b'][j]])) for j in range(3) if j!=normal]
+                    j,(lo,hi)=min(pairs,key=lambda item:item[1][1]-item[1][0])
+                else:
+                    if o['normal']!=normal or o.get('h'):continue
+                    candidates=[]
+                    for u in (0,1):
+                        k=(normal+1+u)%3
+                        values=[pt[1-u] for pt in o['pts'] if abs(pt[u]-b[k])<1e-6]
+                        if len(values)==2:candidates.append(((normal+2-u)%3,sorted(values)))
+                    if len(candidates)!=1:continue
+                    j,(lo,hi)=candidates[0]
+                if not lo<b[j]<hi or abs(lo+hi-2*b[j])>1e-6:continue
+                n=max(1,ceil((hi-lo)*sqrt(perm)/pitch/2))
+                step=(hi-lo)/(2*(n+1/3))
+                for edge,side in ((lo,1),(hi,-1)):
+                    if round(edge,7) in protected[j]:continue
+                    xs=[round(edge+side*m*step/3,7) for m in (1,-2)]
+                    if any(0<abs(x-v)<step*.25 for v in anchor[j] for x in xs):continue
+                    anchor[j].discard(round(edge,7));anchor[j].update(xs)
     # Anchor the material boundaries. Apply finer spacing inside material extents.
     shape=[];minstep=1e10
     # Extra mesh lines are optional, so saved baseline XML can still be reproduced.
-    advanced=d.get('meshPolicy')=='focus'
+    adaptive=d.get('meshPolicy')=='local'
+    advanced=adaptive or d.get('meshPolicy')=='focus'
+    if adaptive:
+        # Preserve the physical gap. Place symmetric transverse lines around the source.
+        for a,b,k in ports+list(extras.values()):
+            step=min(abs(a[k]-b[k])/3,pitch/2)
+            for j in range(3):
+                if j==k:continue
+                for side in (-1,1):
+                    for n in (1,2):
+                        x=round(a[j]+side*step*n,7)
+                        if all(abs(x-y)>max(step*.35,pitch/250) for y in anchor[j]):anchor[j].add(x)
+
     if advanced:
         for o in objects:
             if o['type']=='wire':
@@ -150,6 +219,9 @@ def build(d,*,geometry_only=False):
                 for axis,(x,y) in enumerate(zip(o['a'],o['b'])):
                     if x==y:
                         for side in (-1,1):
+                            if adaptive:
+                                v=round(x+side*o['r']/2,7)
+                                if all(abs(v-t)>pitch/80 for t in anchor[axis]):anchor[axis].add(v)
                             v=round(x+side*o['r'],7)
                             if all(abs(v-t)>pitch/80 for t in anchor[axis]):anchor[axis].add(v)
             elif o['type']=='polygon' and len(o['pts'])>14:
@@ -193,6 +265,7 @@ def build(d,*,geometry_only=False):
                 if h>2.05*min(lens[max(0,k-1):k+2]):new.append(raw[k]+h/2)
             if len(new)+1==len(raw):break
             raw=new+[raw[-1]]
+        lens=[b-a for a,b in zip(raw,raw[1:])]
         minstep=min(minstep,min(lens))
         axes.append(raw)
         shape.append(len(raw));tag(grid,'XYZ'[j]+'Lines',Qty=len(raw)).text=','.join('%.13g'%x for x in raw)
@@ -223,7 +296,8 @@ def build(d,*,geometry_only=False):
     if res<20:warnings.append('Coarse screening grid. Repeat at finer spacing.')
     if cells>5000000:warnings.append('Large grid. Check memory before running externally.')
     ET.indent(root)
-    return ET.tostring(root,encoding='unicode'),dict(shape=shape,cells=cells,minstep=minstep,ports=len(ports),warnings=warnings)
+    return ET.tostring(root,encoding='unicode'),dict(shape=shape,cells=cells,minstep=minstep,ports=len(ports),warnings=warnings,meshPolicy=d.get('meshPolicy','baseline'),
+      portCells=[sum(min(a[k],b[k])+1e-7<x<max(a[k],b[k])-1e-7 for x in axes[k])+1 for a,b,k in ports])
 def analyze(folder,d):
     folder=Path(folder);f=d['freq'];span=d['span'];z=d['z0']
     n=sum(o['type']=='port' for o in d['objects'])
@@ -235,6 +309,13 @@ def analyze(folder,d):
         need(len(samples)>8,'Insufficient port samples')
         return samples
     pairs=[(load('u'+str(k)),load('i'+str(k))) for k in range(1,n+1)]
+    for k,port in enumerate(o for o in d['objects'] if o['type']=='port'):
+        if port.get('symmetric'):
+            def combine(data,other,scale):
+                need(len(data)==len(other) and all(t==v for (t,_),(v,_) in zip(data,other)),'Inconsistent feed probe times')
+                return [(t,(x+y)*scale) for (t,x),(_,y) in zip(data,other)]
+            u,i=pairs[k]
+            pairs[k]=(combine(u,load('um'+str(k+1)),.5),combine(i,load('im'+str(k+1)),1))
     freqs=[f*(1+span*(k-50)/50) for k in range(101)]
     def transform(samples,w):
         return sum(v*cmath.exp(-1j*w*t) for t,v in samples)*(samples[1][0]-samples[0][0])

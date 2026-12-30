@@ -1,5 +1,6 @@
 function visualCheck(v,d){
  const feeds=d.objects.filter(x=>x.type==='port')
+ for(const o of feeds.slice())if(o.symmetric)feeds.push({a:o.b,b:o.b.map((x,i)=>2*x-o.a[i])})
  const table=v.feeds.map(f=>'<tr><td>'+f.port+'</td><td>'+f.gap.toPrecision(4)+' mm</td><td>'+f.components.map(x=>x?'PEC '+x:'unconfirmed').join(' ↔ ')+'</td></tr>').join('')
  $('body').insertAdjacentHTML('afterbegin','<div id="physical"><div><canvas width="800" height="440" id="edgeMap" style="width:100%;background:#070f1d;cursor:grab;touch-action:none"></canvas><small>Drag to orbit · wheel zoom · double-click to reset · gold = feed · blue = native PEC edges · showing 1 in '+v.stride+'</small></div><div><h3>OPENEMS · PREPROCESSOR</h3><b>'+v.edges.toLocaleString()+' edges · '+v.components+' PEC groups</b><table style="width:100%;text-align:left"><tr><th>Port</th><th>Gap</th><th>Contacts</th></tr>'+table+'</table><p>Groups describe mesh connectivity. Separate conductors and intentional return paths can be valid.</p><small>Input '+esc(v.hash.slice(0,12))+'</small></div></div>')
  const c=$('edgeMap'),g=c.getContext('2d'),segments=v.preview,all=segments.flat().concat(feeds.flatMap(o=>[o.a,o.b]))

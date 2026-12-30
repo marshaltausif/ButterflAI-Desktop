@@ -52,9 +52,9 @@ extra.id='opsBar';extra.innerHTML='<button id="create">+ Draw by XYZ</button><bu
 $('catalogTools').before(extra)
 click('meshPrefs',()=>{
  const zone=project.zones?.[0]
- modal('Grid & convergence',`<div class="pair"><label>Mesh policy<select id="meshType"><option value="baseline">Standard Yee grid</option><option value="focus">Focus near wires and curves</option><option value="precision">Fine wire study · 60, 70, 80</option></select></label><label>Maximum passes<input id="passCount" type="number" min="3" max="5" value="${+project.passes||3}"></label></div>
+ modal('Grid & convergence',`<div class="pair"><label>Mesh policy<select id="meshType"><option value="baseline">Standard Yee grid</option><option value="local">Local feed and cylinder refinement</option><option value="focus">Focus near wires and curves</option><option value="precision">Fine wire study · 60, 70, 80</option></select></label><label>Maximum passes<input id="passCount" type="number" min="3" max="5" value="${+project.passes||3}"></label></div>
  <label>Maximum change in complex S<input type="number" id="ds" value="${+project.deltaS||.02}" step=".005"></label>
- <p>Compare every frequency and receiver in the driven column. Also require less than 1% shift in minimum frequency and 0.5 dB depth change. The run stops on a warning.</p>
+ <p>Compare every frequency and receiver in the driven column. Also require less than 0.5% shift in the sampled minimum, 0.5 dB center and depth changes, and 1 dB change across the sweep. The run stops on a warning.</p>
  <label id="proto"><input type="checkbox" id="useZone" ${zone?'checked':''}>Local spacing constraint · XYZ in mm</label>
  <div class="pair"><label>Lower corner<input id="lo" value="${esc((zone?.a||[-5,-5,-5]).join(', '))}"></label><label>Upper corner<input id="hi" value="${esc((zone?.b||[5,5,5]).join(', '))}"></label></div>
  <label>Maximum cell inside region · mm<input id="pitch" type="number" value="${+zone?.mm||1}"></label>
@@ -62,9 +62,9 @@ click('meshPrefs',()=>{
  $('meshType').value=project.wireStudy?'precision':project.meshPolicy||'baseline'
  click('applyMesh',async()=>{
   const d=clone(project);d.meshPolicy=$('meshType').value;d.passes=val('passCount');d.deltaS=val('ds')
-  if(!Number.isInteger(d.passes)||d.passes<3||d.passes>5||d.deltaS<=0||d.deltaS>1)throw Error('Choose 3–5 passes and ΔS between 0 and 1')
+  if(!Number.isInteger(d.passes)||d.passes<3||d.passes>5||d.deltaS<=0||d.deltaS>.02)throw Error('Choose 3–5 passes and 0 < ΔS ≤ 0.02')
   if(d.meshPolicy==='precision'){d.meshPolicy='focus';d.wireStudy=true;d.steps=Math.max(30000,d.steps);d.passes=3;d.res=60}else delete d.wireStudy
-  d.zones=$('useZone').checked?[{a:triple($('lo').value),b:triple($('hi').value),mm:val('pitch')}]:[]
+  d.zones=[$('useZone').checked?{a:triple($('lo').value),b:triple($('hi').value),mm:val('pitch')}:null,...(d.zones||[]).slice(1)].filter(Boolean)
   if(d.objects.some(o=>o.type==='port'))meshInfo((await api('mesh',d)).info)
   set(d,selected,false);$('refine').textContent='Refine ×'+d.passes;$('modal').close()
  })

@@ -9,7 +9,15 @@ def material(o,p):
  if o.ButterflAI_Er:o.ViewObject.Transparency=55
 def build_part(doc,p):
  t=p['type']
- if t=='port':return marker(V(*p['a']),V(*p['b']))
+ if t=='port':
+  o=marker(V(*p['a']),V(*p['b']))
+  if type(p.get('dcReturn')) is bool:
+   o.addProperty('App::PropertyBool','ButterflAI_DCReturn','ButterflAI')
+   o.ButterflAI_DCReturn=p['dcReturn']
+  if p.get('symmetric'):
+   o.addProperty('App::PropertyBool','ButterflAI_Symmetric','ButterflAI')
+   o.ButterflAI_Symmetric=True
+  return o
  if t=='box':
   a,b=p['a'],p['b']
   lo=[min(u,v) for u,v in zip(a,b)];size=[abs(u-v) for u,v in zip(a,b)]

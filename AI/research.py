@@ -8,33 +8,10 @@ def fetch(path,base="https://www.ebi.ac.uk/europepmc/webservices/rest/"):
   need(len(data)<=9000000,'Article too large')
   return data
 def literature(req):
- if 'query' in req:
-  words=re.findall(r'[A-Za-z0-9]+',req['query'][:160])
-  need(words,'Enter search terms')
-  q=' AND '.join('TITLE_ABS:"'+w+'"' for w in words)+' AND OPEN_ACCESS:Y'
-  raw=json.loads(fetch('search?'+url.urlencode(dict(query=q,format='json',pageSize=14))))
-  return [dict(id=r['pmcid'],title=r['title']) for r in raw['resultList']['result'] if r.get('pmcid')]
- key=req['id']
- need(re.fullmatch('PMC[0-9]{1,12}',key),'Invalid article')
- try:
-  doc=json.loads(fetch(key+'/unicode','https://www.ncbi.nlm.nih.gov/research/bionlp/RESTful/pmcoa.cgi/BioC_json/'))[0]['documents'][0]
-  sections=[n['text'][:1400] for n in doc['passages'] if re.search(r'\bmm\b|substrate|dielectric|feed line|taper rate|dimensions?',n.get('text',''),re.I)]
-  if sections:return sections[:24]
- except (OSError,ValueError,KeyError,IndexError,TypeError):pass
- data=fetch(key+'/fullTextXML')
- need(b'<!ENTITY' not in data,'Unsupported XML')
- root=ET.fromstring(data)
- def clean(n):return ' '.join(''.join(n.itertext()).split())
- parts=[]
- for table in root.findall('.//body//table-wrap'):
-  rows=[' | '.join(clean(c) for c in row) for row in table.iter('tr')]
-  cap=clean(table.find('caption')) if table.find('caption') is not None else ''
-  block=cap+'\n'+'\n'.join(rows)
-  if re.search(r'mm|dimensions?|geometry|parameters?',block,re.I):parts.append(block[:1300])
- for n in root.findall('.//body//p'):
-  s=clean(n)
-  if re.search(r'\bmm\b|substrate|dielectric|feed line|taper rate',s,re.I):parts.append(s[:950])
- return parts[:24]
+ import paper_sources
+ if 'query' in req:return paper_sources.search(req['query'],fetch)
+ src=paper_sources.extract(req['id'],fetch)
+ return src if req.get('detailed') else [s['label']+' '+s['text'] for s in src['sections']]
 def draft(req):
  brief=req['prompt'][:1500]
  context=req['notes'][:2000]

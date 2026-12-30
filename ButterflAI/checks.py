@@ -48,11 +48,8 @@ def trace(pts,axes):
     return out
 
 def decay(lines):
-    s='\n'.join(lines)
-    if re.search(r'end-criteria of\s*-\s*5[0-9](?:\.\d+)?dB reached after',s,re.I):return True
-    if 'before the end-criteria' in s:return False
-    a=re.findall(r'Energy:.*?\(\s*-\s*([\d.]+)\s*dB',s)
-    return bool(a and float(a[-1])>=49.9)
+    from quality import ended
+    return ended('\n'.join(lines))
 
 def record(folder,status):
     def read(name):

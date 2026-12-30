@@ -113,6 +113,9 @@ class Shell(W.QWidget):
    if not App.ActiveDocument:App.newDocument('ButterflAI')
    if not getattr(self,'firstCAD',False):
     Gui.activateWorkbench('PartWorkbench');self.firstCAD=True
+   if not hasattr(self.panel,'designInputs'):
+    import generated_cad
+    self.panel.designInputs=generated_cad.Inputs(self.panel)
    self.hide();self.panel.show();self.panel.raise_()
    self.main.resizeDocks([self.panel],[245],Q.Qt.Horizontal)
    Q.QTimer.singleShot(300,lambda:Gui.activeDocument().activeView().fitAll() if Gui.activeDocument() and not self.em else None)
@@ -137,7 +140,7 @@ class Shell(W.QWidget):
    cmd=json.loads(f.read_text(encoding='utf8'));f.unlink()
    try:
     mode=cmd['mode'];response={}
-    if mode in ('build','assemble','cad') and hasattr(self,'loadCAD'):self.loadCAD()
+    if mode in ('build','assemble','cad','generated') and hasattr(self,'loadCAD'):self.loadCAD()
     if mode=='activate':self.main.showMaximized();self.main.raise_();self.main.activateWindow()
     elif mode=='cad':
      name=(cmd.get('project') or {}).get('document')
@@ -146,6 +149,14 @@ class Shell(W.QWidget):
      else:self.switch(False)
     elif mode=='inspect':self.check_window();self.inspect();response={'em':self.em,'main':int(self.main.winId()),'dock':bool(self.panel and self.panel.isVisible())}
     elif mode=='studio':self.switch(True);self.inspect()
+    elif mode=='generated':
+     import generated_cad
+     if not getattr(self,'firstCAD',False):
+      Gui.activateWorkbench('PartWorkbench');self.firstCAD=True
+     response=generated_cad.create(cmd['project'])
+     self.switch(False)
+     self.panel.designInputs.sync()
+     self.panel.message('Edit design dimensions here. Save a new FCStd to keep your changes.')
     elif mode in ('build','assemble'):
      from cad_commands import construct
      response=construct(cmd['project'])

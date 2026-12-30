@@ -27,10 +27,18 @@ def world(o):
     shape=o.Shape.copy()
     shape.Placement=o.getGlobalPlacement().multiply(o.Placement.inverse()).multiply(shape.Placement)
     return shape
+def tessellate(s,path,depth=0):
+    v,f=s.tessellate(max(.0005,min(.01,s.BoundBox.DiagonalLength/3000)))
+    if not 1<=len(f)<=100000:raise ValueError('Simplify this part before export.')
+    path.write_text(json.dumps(dict(vertices=[list(x) for x in v],faces=f,depth=depth),allow_nan=False))
 def publish(objects):
     if not 1<=len(objects)<=64:raise ValueError('Select 1–64 whole bodies and optional feed markers in the tree.')
+    from cad_integrity import sync_ports,require_role
+    for body in objects:require_role(body)
+    if any(getattr(o,'ButterflAI_Reference',False) for o in objects):raise ValueError('Reference geometry must be excluded from simulation.')
     doc=objects[0].Document
     doc.recompute()
+    sync_ports(objects)
     key=time.strftime('%Y%m%d-%H%M%S-')+uuid.uuid4().hex[:8]
     folder=ROOT/key
     folder.mkdir(parents=True)
@@ -47,15 +55,23 @@ def publish(objects):
             a,b=[[round(x,7) for x in v.Point] for v in s.Vertexes]
             if sum(x!=y for x,y in zip(a,b))!=1:raise ValueError('Use an axis-aligned port')
             row.update(type='port',a=a,b=b)
-        elif not s.Solids and len(s.Faces)==1 and len(s.Wires)==1:
+            if hasattr(o,'ButterflAI_DCReturn'):row['dcReturn']=bool(o.ButterflAI_DCReturn)
+            if getattr(o,'ButterflAI_Symmetric',False):row['symmetric']=True
+        elif not s.Solids and len(s.Faces)==1:
             if getattr(o,'ButterflAI_Er',0) or getattr(o,'ButterflAI_Sigma',0):raise ValueError('Thin faces must be PEC.')
-            if not all(isinstance(e.Curve,Part.Line) for e in s.Edges):raise ValueError('Thicken curved sheets before exporting.')
-            pts=[[round(x,7) for x in v.Point] for v in s.Wires[0].OrderedVertexes]
-            lo=list(map(min,zip(*pts)));hi=list(map(max,zip(*pts)))
-            if sum(a==b for a,b in zip(lo,hi))==1:
-                k=next(i for i in range(3) if lo[i]==hi[i])
-                row.update(type='polygon',pts=[[p[(k+1)%3],p[(k+2)%3]] for p in pts],z=lo[k],normal=k,h=0,er=0)
-            else:raise ValueError('Thicken tilted sheets first.')
+            face=s.Faces[0]
+            if not isinstance(face.Surface,Part.Plane):raise ValueError('Thicken non-planar metal skins before transfer.')
+            normal=face.normalAt(0,0)
+            k=max(range(3),key=lambda j:abs(normal[j]))
+            if abs(abs(normal[k])-1)>1e-10:raise ValueError('Thicken or align tilted sheets before transfer.')
+            z=round(face.Vertexes[0].Point[k],7)
+            if len(face.Wires)==1 and all(isinstance(e.Curve,Part.Line) for e in s.Edges):
+                pts=[[round(t,7) for t in v.Point] for v in face.Wires[0].OrderedVertexes]
+                row.update(type='polygon',pts=[[p[(k+1)%3],p[(k+2)%3]] for p in pts],z=z,normal=k,h=0,er=0)
+            else:
+                row.update(type='mesh',sheetAxis=k,sheetAt=z,holes=len(face.Wires)-1,measure=face.Area,er=0,loss=0)
+                vector=App.Vector(0,0,0);vector[k]=.01
+                tessellate(face.extrude(vector),folder/(str(i)+'.mesh'),.01)
         else:
             if not s.isValid() or not s.Solids or s.Volume<=0 or len(s.Faces)!=sum(len(q.Faces) for q in s.Solids):raise ValueError(o.Label+' must contain only valid solids. Thicken sheets first.')
             s.exportStep(str(folder/(str(i)+'.step')))
@@ -63,7 +79,9 @@ def publish(objects):
             if (len(s.Solids)==1 and len(s.Faces)==6 and all(isinstance(f.Surface,Part.Plane) for f in s.Faces)
              and abs(bb.XLength*bb.YLength*bb.ZLength-s.Volume)<1e-7*max(1.e-8,s.Volume)):
                 row.update(type='box',a=[round(x,7) for x in (bb.XMin,bb.YMin,bb.ZMin)],b=[round(x,7) for x in (bb.XMax,bb.YMax,bb.ZMax)],sigma=float(getattr(o,'ButterflAI_Sigma',0)),er=float(getattr(o,'ButterflAI_Er',0)),loss=float(getattr(o,'ButterflAI_Loss',0)))
-            else:row.update(type='solid',sigma=float(getattr(o,'ButterflAI_Sigma',0)),volume=s.Volume,er=float(getattr(o,'ButterflAI_Er',0)),loss=float(getattr(o,'ButterflAI_Loss',0)))
+            else:
+                tessellate(s,folder/(str(i)+'.mesh'))
+                row.update(type='mesh',measure=s.Volume,sigma=float(getattr(o,'ButterflAI_Sigma',0)),volume=s.Volume,er=float(getattr(o,'ButterflAI_Er',0)),loss=float(getattr(o,'ButterflAI_Loss',0)))
         rows.append(row)
     if not any(x['type']!='port' for x in rows):raise ValueError('Select a solid too.')
     try:

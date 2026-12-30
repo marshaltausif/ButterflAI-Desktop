@@ -127,39 +127,9 @@ def make(spec):
     if not .001<=step<=1000:raise ValueError('Invalid pitch')
     verts,faces=shape.tessellate(step/10,.12)
     v=np.array([p.toTuple() for p in verts])
-    lo=v.min(axis=0);hi=v.max(axis=0)
-    size=np.ceil((hi-lo)/step).astype(int)
-    if max(size)>200 or len(faces)>100000:raise ValueError('Increase pitch or simplify part')
-    h=(hi-lo)/size;lines={}
-    for tri in faces:
-        a,b,c=(v[list(tri)]-lo)/h
-        u=b-a;w=c-a;det=u[1]*w[2]-u[2]*w[1]
-        if abs(det)<1e-10:continue
-        for y in range(max(0,int(min(a[1],b[1],c[1]))),min(size[1],int(max(a[1],b[1],c[1]))+1)):
-            for z in range(max(0,int(min(a[2],b[2],c[2]))),min(size[2],int(max(a[2],b[2],c[2]))+1)):
-                r=y+.50000013-a[1];s=z+.50000023-a[2]
-                j=(r*w[2]-s*w[1])/det;k=(s*u[1]-r*u[2])/det
-                if j>=0 and k>=0 and j+k<=1:lines.setdefault((y,z),[]).append(round(float(a[0]+j*u[0]+k*w[0]),8))
-    boxes=[]
-    for (y,z),hits in lines.items():
-        hits=sorted(set(hits))
-        if len(hits)%2:raise ValueError('Ambiguous surface. Change pitch.')
-        for l,r in zip(hits[::2],hits[1::2]):
-            if round(l)>=round(r):continue
-            boxes.append(dict(type='box',name='Solid '+str(len(boxes)+1),er=0,a=(lo+h*[round(l),y,z]).round(7).tolist(),b=(lo+h*[round(r),y+1,z+1]).round(7).tolist()))
-    for axis in (1,2):
-        grouped={}
-        for o in boxes:
-            key=tuple(o[k][i] for k in ('a','b') for i in range(3) if i!=axis)
-            grouped.setdefault(key,[]).append(o)
-        boxes=[]
-        for items in grouped.values():
-            last=None
-            for o in sorted(items,key=lambda b:b['a'][axis]):
-                if last and last['b'][axis]==o['a'][axis]:last['b'][axis]=o['b'][axis]
-                else:boxes.append(o);last=o
-    if not 1<=len(boxes)<=1100:raise ValueError('Adjust pitch. Need 1–1100 solver strips.')
-    stripVolume=sum(math.prod(b-a for a,b in zip(o['a'],o['b'])) for o in boxes)
+    from cadmesh import strips
+    boxes,stripVolume=strips(v,faces,step)
+    if abs(stripVolume/shape.Volume()-1)>.03:raise ValueError('Grid loses more than 3% of solid volume. Reduce the pitch.')
     return dict(stripVolume=stripVolume,objects=boxes,volume=shape.Volume(),step=base64.b64encode(Path('part.step').read_bytes()).decode())
 if __name__=='__main__':
     Path('part.json').write_text(json.dumps(make(json.loads(Path('request.json').read_text()))))

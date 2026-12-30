@@ -1,0 +1,151 @@
+/* Workbench */
+#toolsLine,#tabs{display:flex;align-items:center;overflow-x:auto;scrollbar-width:thin;gap:4px}
+#toolsLine{padding:5px 12px;background:white;border-top:1px solid #dfE7f3}
+#toolsLine button,#cadEdit,#tabs #verify,#cadStart button{display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap;flex-shrink:0}
+#toolsLine button{font-size:12px;font-weight:500;min-height:34px;padding:6px 10px;border-radius:6px;color:#213753}
+#toolsLine button svg,#cadEdit svg{color:#275dc4}
+#toolsLine button:is(:hover,:focus-visible),#cadFeatures button:hover{background:#e8f0ff;color:#16469f}
+#toolsLine [data-command=cadEdit]{background:#edf4ff;color:#174799;font-weight:650}
+#tabs button{font-weight:600;white-space:nowrap}
+#tabs #verify,#tabs #launch{min-width:100px;height:32px;border-radius:7px}
+#tabs #launch{background:#165bda;color:white;box-shadow:0 2px 5px #1a4fa522}
+#cadState{font-size:12px;white-space:nowrap;color:#596b85;margin:0 8px}
+#cadState:before{content:"";display:inline-block;width:7px;height:7px;border-radius:100%;vertical-align:1px;background:currentColor;margin-right:6px}
+#cadState[data-level=ready],.cadSummary[data-level=ready]{color:#006755;background:#e4f8f2}
+#cadState[data-level=blocked],.cadSummary[data-level=blocked]{color:#9c1e32;background:#fff1f1}
+#cadState[data-level=review],.cadSummary[data-level=review]{color:#874008;background:#fff6df}
+#cadState[data-level]{background:transparent}
+#explore{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:#f6f9fd}
+#explore>.row,#advanced,#cadFeatures{grid-column:1/-1}
+#explore #expressions,#cadEdit{margin:0;width:100%;height:34px;font-weight:600}
+#cadFeatures details{max-height:185px;overflow:auto;scrollbar-width:thin}
+#cadFeatures summary{cursor:pointer;font-weight:600;font-size:12px;padding:7px 4px;position:sticky;top:0;background:#f6f9fd}
+#cadFeatures button{display:grid;width:100%;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;text-align:left;padding:4px;background:transparent;border:0;min-height:24px;box-shadow:none}
+#cadFeatures button span{overflow:hidden;text-overflow:ellipsis}
+#cadFeatures small{font-size:11px;margin:0;color:#526685}
+#cadStart{z-index:3;position:absolute;top:47%;left:50%;transform:translate(-50%,-50%);padding:20px;text-align:center;white-space:nowrap}
+#cadStart div{font-weight:650;font-size:21px;letter-spacing:-.5px;color:white;margin-bottom:14px}
+#view #cadStart button{background:#192f4cdd;color:#d4e6ff;border:1px solid #4d709c;padding:10px 16px;margin:3px;border-radius:8px}
+#view #cadStart button:hover{background:#235dc6;color:white}
+#cpuBox{display:flex;align-items:center;justify-content:space-between;margin-top:8px}
+#cpuBox select{width:49%;margin:0}
+#modal:has(#construct),#modal:has(#validation){width:min(900px,95vw);max-width:95vw;border:1px solid #cedbef;border-radius:17px;box-shadow:0 26px 82px #091e4355;background:#fff;color:#132d51}
+#modal:has(#construct)::backdrop,#modal:has(#validation)::backdrop{background:#06173299;backdrop-filter:blur(3px)}
+:is(#construct,#validation){font-size:13px;line-height:1.5;color:#294364}
+#cadMeta,#cadGrid,#cadArgs,.cadVars,#cadRefs,#gateList{display:grid;gap:10px}
+#cadMeta{grid-template-columns:3fr 1fr}
+#cadGrid{grid-template-columns:minmax(220px,34%) 1fr;gap:16px}
+#cadTimeline{max-height:34vh;overflow:auto;min-height:160px;margin-bottom:10px;scrollbar-width:thin}
+#cadTimeline button{display:block;width:100%;text-align:left;border:0;box-shadow:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:transparent}
+#cadPages,#cadFoot,#cadVerifyFoot{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+#cadPages{margin:18px 0 12px;border-bottom:1px solid #dbe4f2;padding-bottom:8px}
+#cadPages button{border:0;box-shadow:none}
+#construct button.on,#cadTimeline button:hover{background:#e1edff;color:#144cae;font-weight:650}
+#cadWork{min-height:245px}
+#stageForm,#cadTimeline{background:#f5f8fd;border:1px solid #dbe5f4;padding:12px;border-radius:10px}
+#stageForm h3{margin:0 0 8px}
+#cadArgs{grid-template-columns:repeat(3,minmax(0,1fr))}
+#cadRefs{grid-template-columns:1fr 1fr;margin-block:8px}
+#cadArgs label:has(textarea){grid-column:1/-1}
+#construct :is(textarea,input,select){font:13px/1.5 Consolas,monospace;min-width:0;margin:3px 0}
+.cadVars{grid-template-columns:1.4fr repeat(4,minmax(0,1fr)) 32px;align-items:center;margin-bottom:4px}
+#cadNotice{margin:10px 0;max-height:95px;overflow:auto}
+#cadNotice[data-error=yes],#cadMessages p.bad{color:#a41e36}
+#cadFoot,#cadVerifyFoot{position:sticky;bottom:0;background:white;padding:12px 0 2px;border-top:1px solid #d7e2f3}
+#cadPreview,#commitSolve{margin-left:auto}
+.cadSummary{display:flex;gap:16px;align-items:center;padding:12px 16px;border-radius:10px}
+.cadSummary strong{font-size:16px}
+#cadMessages p{margin:8px;color:#8c4705}
+#gateList{grid-template-columns:1fr 1fr;gap:4px 16px;margin:12px 0}
+#gateList>div{padding:6px 4px;border-bottom:1px solid #dfe8f7}
+#gateList b{display:block;color:#123a6d}
+#validation #physical{display:grid;grid-template-columns:1.15fr 1fr;gap:16px;align-items:start}
+#edgeMap{border-radius:10px}
+#validation #physical small{font-size:11px}
+#cadChoices label{display:block}
+@media(max-width:1100px){#cadState{display:none}#toolsLine button{padding:4px 6px;gap:4px}}
+@media(max-width:750px){#cadGrid,#gateList,#validation #physical{grid-template-columns:1fr}}
+
+/* Keep CAD and verification dialogs readable in the dark base sheet. */
+#modal:has(:is(#construct,#validation))>.row{background:#fff;color:#112e52;border-bottom:1px solid #d5e1f0;padding:0 0 12px;margin-bottom:12px}
+#modal:has(:is(#construct,#validation)) :is(h2,h3){color:#102c53}
+#modal :is(#construct,#validation) :is(label,p,small,th,td){color:#425d7d}
+#modal :is(#construct,#validation) :is(input,textarea,select,button:not(.primary)),#modal:has(:is(#construct,#validation)) #close{background:#fff;color:#15375f;border:1px solid #c9d8eb;box-shadow:none}
+#modal #construct #cadTimeline button{border:0;background:transparent;color:#1d3654}
+#modal #construct #cadTimeline button.on,#modal #construct #cadPages button.on,#modal :is(#construct,#validation) button:not(.primary):hover{background:#dfecff;color:#164ea7}
+#modal :is(#construct,#validation) button.primary{background:#145bd2;color:#fff;box-shadow:0 2px 6px #1d59c524}
+#modal #validation .cadSummary strong{color:inherit}
+#modal #validation #cadMessages p{color:#82430b}
+#modal #validation #cadMessages p.bad{color:#9c1935}
+#modal #validation #physical h3{color:#2054a9}
+#modal #construct #cadNotice[data-error=yes]{color:#971128}
+#modal:has(#construct) :focus-visible,#modal:has(#validation) :focus-visible{outline:2px solid #256ee8;outline-offset:1px}
+
+
+
+#list .cadBodyGroup summary{padding:7px 6px;font-size:12px;font-weight:600;color:#264b79;background:#f2f6fc;cursor:pointer;border-radius:5px}
+#list .cadBodyGroup button{padding-left:22px}
+#list .cadBodyGroup button[hidden]{display:none}
+
+/* Desktop home */
+body .logo .brand,#hub .logo .brand{background-color:transparent!important;background-image:url(data:image/png;base64,MARK20)!important;background-repeat:no-repeat!important;background-size:contain!important;background-position:center!important;width:42px;height:40px;border-radius:0;mix-blend-mode:normal}
+#hub{background:#f7f9fd;color:#142746}
+#hubHead{height:66px;border-bottom:1px solid #dae2ee;padding:0 max(4vw,calc(50vw - 588px))}
+#hubHead .hTag{background:none;border:0;border-left:1px solid #cdd6e2;border-radius:0;padding:4px 12px;color:#51627c;letter-spacing:0;font-size:13px;text-transform:none}
+#hubHead button,#hub #designNow{border-radius:10px;padding:10px 17px}
+#hubMain{width:min(1176px,92%);padding-top:clamp(18px,3.5vh,40px)}
+#hub #createSpace{grid-template-columns:55% 45%;padding:clamp(22px,3vw,39px);background:radial-gradient(ellipse at 80% 83%,#dfdcff,transparent 43%),radial-gradient(ellipse at 85% 20%,#cce8ff,transparent 48%),linear-gradient(112deg,#fff 9%,#f0f5ff);border-radius:24px;border:1px solid #dbe4f7;box-shadow:0 8px 26px -20px #25427044}
+#hub #newPanel h1{font-size:clamp(33px,3.3vw,48px);font-weight:700;color:#0c1b38;letter-spacing:-.056em;margin-bottom:22px}
+#hub #newPanel h1:before{content:"";display:none}
+#hub #orb{background:none;width:53%;height:100%;top:0;right:0;mask-image:linear-gradient(90deg,transparent,#000 31%);pointer-events:none}
+#hub #wings{filter:none}
+#hub #prompt{padding:20px 20px 8px;font-size:16px;height:80px;line-height:1.5;box-shadow:none;background:#ffffffed;border-color:#cad8ee;color:#192a45}
+#hub #prompt::placeholder{color:#657796}
+#hub .designRow{box-shadow:0 12px 20px -12px #3253a230;background:#ffffffed;border-color:#cad8ee;grid-template-columns:minmax(155px,1fr) 135px auto;padding:12px 16px 16px;gap:10px}
+#hub #guided:focus-within :is(#prompt,.designRow){border-color:#81a9ff}
+#hub #guided #providerNote,#hub #guided #designerAnswer,#hub #guided .row button,#hub #briefTools button{color:#38567b}
+#hub #guided #designerAnswer:empty{display:none}
+#hub #guided #designerAnswer{border-color:#4183eb;line-height:1.5}
+#hub #guided .row button:hover,#hub #briefTools button:hover{color:#154fc7;background:#e2edff}
+#hub #guided #designOptions,#hub #guided #designOptions label,#hub #guided #designOptions summary,#hub #guided #designOptions small{color:#344c73!important}
+#hub #briefTools button{border:1px solid #cad9ef;background:#f9fbff;border-radius:9px}
+#hub #guided #briefTools{margin-top:10px}
+#hub #starters{gap:14px;margin:18px 0 30px}
+#hub #starters button{border-radius:16px;background:#fff;border:1px solid #dce4f1;box-shadow:0 3px 6px #153d7610;padding:18px 16px}
+#hub #starters button:hover{transform:translateY(-2px);box-shadow:0 9px 18px #153d7614;border-color:#91aff0}
+#hub #starters small{color:#62728a}
+#hub #projectRows{background:white;border-radius:14px;border:1px solid #dde5f1;overflow:hidden}
+#hub #projectRows button:hover{background:#eff5ff}
+#hub .recentHead h2{letter-spacing:-.04em}
+#hub #filterRecent{border-radius:10px;background:white}
+#toolsLine button.drawing,#brushes button.drawing{background:#155ad6!important;color:white!important}
+#toolsLine button.drawing svg{color:white}
+#brushes{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+#brushes button{margin:0;min-width:0}
+#manualTools #planeAxis{scroll-margin-top:32px}
+#snapMark{position:absolute;pointer-events:none;z-index:5;transform:translate(-50%,-50%);color:#58ffcc;filter:drop-shadow(0 1px 3px #040e24);width:21px;height:21px}
+#snapMark span{position:absolute;left:27px;top:-14px;background:#082b36ee;color:#a5ffe3;padding:4px 9px;font:600 12px 'Segoe UI';white-space:nowrap;border-radius:5px}
+#snapMark svg{width:21px;height:21px}
+@media(max-width:1000px){#hub #createSpace{grid-template-columns:75% 25%}#hub #orb{opacity:.55}#hub #starters{grid-template-columns:1fr 1fr}}
+@media(max-width:760px){#hub #createSpace{display:block}#hub #orb{display:none}#hub .designRow{grid-template-columns:1fr 108px}#hub #designNow{grid-column:1/-1;width:100%}#hub #systemState{font-size:0}#hubHead{gap:6px}}
+@media(max-height:740px){#hub #createSpace{padding:20px 28px}#hub #newPanel h1{font-size:34px;margin-bottom:14px}#hub #prompt{height:65px;min-height:60px;padding-top:14px}#hub #starters{margin:14px 0 18px}#hub #starters button{padding:12px}#hubHead{height:55px}#hubMain{padding-top:17px}}
+
+
+#cadFeatures button.ai-active{background:#d0e4ff;color:#134693;box-shadow:inset 3px 0 #2969ed}
+#pointer{z-index:9;white-space:nowrap}
+#pointer b{background:#9dfbe3;color:#073330;box-shadow:0 2px 14px #00142c4d}
+#pointer.ai-tracing:before,.paperPointer:before{content:'';position:absolute;inset:-8px auto auto -8px;width:16px;height:16px;border:1px solid #66f4db;border-radius:50%;box-shadow:0 0 0 5px #64edce30}
+#liveAgent .row{display:flex;gap:5px}
+#liveAgent .row button{flex:1;white-space:normal;min-height:31px}
+#liveAgent #agentInfo:empty{display:none}
+#liveAgent #agentInfo{max-height:115px;overflow:auto}
+#liveAgent [hidden]{display:none!important}
+#hub #liveAgent{grid-template-columns:1fr auto;align-items:center;margin:4px 0!important}
+#hub #liveAgent .row,#hub #agentInfo,#hub #agentTune{display:none}
+#hub #rfInsert{font-size:12px;padding:5px 9px}
+#body .paperPointer{position:absolute;z-index:1000;pointer-events:none;color:#84fcdc;filter:drop-shadow(1px 2px 3px #03091299);transition:left .55s ease,top .55s ease;left:50%;top:60%;font-size:22px}
+#sourceList button{border-left:3px solid transparent}
+#sourceList button:hover,#sourceList .paperFocus{border-left-color:#54f6da;background:#1d3f65;color:white}
+#sourceList button:focus-visible{outline:2px solid #54f6da}
+#reqChecks{max-height:32vh;overflow:auto}
+#aiReview pre{max-height:210px;overflow:auto}

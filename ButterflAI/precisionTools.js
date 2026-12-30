@@ -1,12 +1,22 @@
 // Exact segment entry and planar shapes
 $('aids').insertAdjacentHTML('beforeend','<div class="pair"><label>Length · mm<input id="exactLength" type="number" step="any" min="0" value="10"></label><label>Angle · °<input id="exactAngle" type="number" step="any" value="90"></label></div><button class="wide" id="extend">Add exact segment</button>')
+$('aids').insertAdjacentHTML('beforeend','<div hidden id="rectDims"><div class="pair"><label><span id="rectU"></span><input type="number" step="any" value="20" id="rectX"></label><label><span id="rectV"></span><input type="number" step="any" value="10" id="rectY"></label></div><label><span id="rectW"></span><input type="number" step="any" value="5" min="0" id="rectDepth"></label><button id="sizeRect" class="wide primary">Build from first corner</button><small>Click one corner, then use these sizes or pick the opposite corner.</small></div>')
+$('rectDepth').oninput=()=>$('height').value=$('rectDepth').value
+$('height').addEventListener('input',()=>$('rectDepth').value=$('height').value)
+click('sizeRect',()=>{
+ if(!['box','sheet'].includes(brush)||path.length!==1)throw Error('Click a first corner on the work plane.')
+ const dx=val('rectX'),dy=val('rectY')
+ if(!dx||!dy)throw Error('Both in-plane sizes must be nonzero.')
+ path.push([+(path[0][0]+dx).toFixed(7),+(path[0][1]+dy).toFixed(7)])
+ try{finish()}catch(e){path.pop();throw e}
+})
 click('extend',()=>{
- if(!['polygon','wire'].includes(brush)||!path.length)throw Error('Pick a starting point with Wire or Polygon first.')
+ if(!['polygon','wire','line'].includes(brush)||!path.length)throw Error('Pick a starting point with Line, Wire path or Polygon first.')
  let len=val('exactLength'),r=val('exactAngle')*Math.PI/180
  if(!(len>0)||!Number.isFinite(r))throw Error('Enter a positive length and angle')
  let a=path.at(-1),v=[Math.cos(r),Math.sin(r)].map((u,i)=>+(a[i]+u*len).toFixed(7))
  if(v.every((x,i)=>x===a[i]))throw Error('Segment too small')
- path.push(v);preview(path);$('tip').textContent='Endpoint · '+v.join(', ')+' mm'
+ path.push(v);if(brush==='line'){try{finish()}catch(e){path.pop();throw e}return}preview(path);$('tip').textContent='Endpoint · '+v.join(', ')+' mm'
 })
 $('brushes').insertAdjacentHTML('afterend','<div class="pair"><button id="disk">+ Disk / ring</button><button id="stack">+ Board stack</button></div>')
 click('disk',()=>{

@@ -1,6 +1,6 @@
 import math,copy,json
 from constraints import check
-def project(p,freq,res=20,span=.18,steps=18000):
+def project(p,freq,res=20,span=.25,steps=72000):
  """Compile local frames and independent strips to primitive CAD. All geometric choices come from the recipe."""
  L,W,h,g=p['length'],p['width'],p['layerMM'],p['gaps']
  items=[]
@@ -22,23 +22,30 @@ def project(p,freq,res=20,span=.18,steps=18000):
   for i,r in enumerate(p['ribbons']):
    for level in r['planes']:
     k=1 if rot%180 else 2
-    def edge(pair):
+    def edge(pair,side):
      a,b=pair
      pts=[transform(0,a,z(level))]
      n=32
      for t in range(n+1):
       x=p['lead']+(L-p['lead'])*t/n
-      y=a+(b-a)*math.expm1(p['rate']*t/n)/math.expm1(p['rate'])
+      rate=r.get(side+'Rate',p['rate'])
+      fraction=(t/n)**r[side+'Power'] if side+'Power' in r else (math.expm1(rate*t/n)/math.expm1(rate) if rate else t/n)
+      y=a+(b-a)*fraction
       pts.append(transform(x,y,z(level)))
      return pts
-    coords=edge(r['low'])+edge(r['high'])[::-1]
+    coords=edge(r['low'],'low')+edge(r['high'],'high')[::-1]
     put('polygon','trace '+str(i)+' layer '+str(level),normal=k,z=coords[0][k],h=0,pts=[[v[(k+1)%3],v[(k+2)%3]] for v in coords])
-  x=p['lead']/2
+  x=0
   for i,(a,b,y) in enumerate(p['ties']):
    radius=min(p.get('tieHalfMM',.12),p['lead']/4)
-   put('box','tie '+str(i),a=transform(x-radius,y-radius,z(a)),b=transform(x+radius,y+radius,z(b)))
+   n=max(1,math.ceil(p['lead']/p['viaPitch'])) if p.get('viaPitch') else 1
+   if n>60 or p['lead']/n<=2*radius:raise ValueError('Check via pitch and diameter.')
+   for idx in range(n):
+    pos=(idx+.5)*p['lead']/n
+    put('box','tie '+str(i)+' '+str(idx),a=transform(pos-radius,y-radius,z(a)),b=transform(pos+radius,y+radius,z(b)))
   for i,(a,b,y) in enumerate(p['ports']):
    put('port','feed '+str(i),a=transform(x,y,z(a)),b=transform(x,y,z(b)))
+   if p.get('pairedReturns'):items[-1]['symmetric']=True
  return dict(name='AI layered assembly',freq=freq,span=span,res=res,steps=steps,z0=50,active=1,objects=items,layout=p)
 def variant(recipe,factor):
  p=copy.deepcopy(recipe)

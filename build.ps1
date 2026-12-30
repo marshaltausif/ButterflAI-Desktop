@@ -1,6 +1,6 @@
 $ErrorActionPreference='Stop'
 Set-Location (Join-Path $PSScriptRoot ButterflAI)
-npm install --ignore-scripts
+npm ci --ignore-scripts --no-audit --no-fund
 if($LASTEXITCODE){throw 'Dependency setup failed'}
 python bundle.py
 if($LASTEXITCODE){throw 'Bundle failed'}

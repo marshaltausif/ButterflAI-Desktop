@@ -65,7 +65,7 @@ function reports(network){
  }
  $('metric').onchange=paint;paint()
  if(columns.length===rows[0].length-3){
-  $('body').insertAdjacentHTML('beforeend','<button class="wide" id="impMatrix">scikit-rf · calculate Z and Y matrices</button><p id="passive"></p>')
+  $('body').insertAdjacentHTML('beforeend','<button class="wide" id="impMatrix">Calculate Z and Y matrices</button><p id="passive"></p>')
   const btn=$('impMatrix'),note=$('passive'),menu=$('metric')
   btn.onclick=async()=>{
    btn.disabled=true;note.textContent='Processing complex network…'
@@ -79,7 +79,7 @@ function reports(network){
      plots.push([label,(_,k)=>a[key][k][i][j][q]]);menu.add(new Option(label))
     }
     menu.selectedIndex=n;paint()
-    note.textContent='scikit-rf '+a.version+' · peak singular value '+a.peak.toFixed(5)+(a.peak>1.00001?' · passivity violation':'')+' · max |Sij − Sji| '+a.reciprocity.toPrecision(4)+(a.condition>1e8?' · ill-conditioned conversion, inspect Z and Y':'')
+    note.textContent=a.version+' · peak singular value '+a.peak.toFixed(5)+(a.peak>1.00001?' · passivity violation':'')+(a.reciprocity==null?' · one port, reciprocity N/A':' · max |Sij − Sji| '+a.reciprocity.toPrecision(4))+(a.condition>1e8?' · ill-conditioned conversion, inspect Z and Y':'')
    }catch(e){note.textContent=e.message;btn.disabled=false}
   }
  }

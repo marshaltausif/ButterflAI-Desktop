@@ -31,3 +31,16 @@
 #hub #guided:has(#provider option[value=blueprint]:checked) #briefTools{display:none}
 @media(max-width:970px){#createSpace{display:block;padding:24px}#orb{display:none}#starters{grid-template-columns:1fr 1fr}}
 @media(max-width:680px){#hubHead{height:auto;flex-wrap:wrap;padding:9px}#hub #guided{display:block}#hub #guided .row{display:flex}#hub .designRow{grid-template-columns:1fr 1fr}#designNow{grid-column:1/-1}#starters{grid-template-columns:1fr}#hub #projectRows button{grid-template-columns:20px 1fr auto}#projectRows button :is(span,small){display:none}#newPanel h1{font-size:26px}}
+
+#designOptions{display:flex;flex-wrap:wrap;align-items:baseline;gap:10px 18px;padding:10px 0;line-height:1.5}
+#designOptions[hidden]{display:none}
+#designOptions summary{font-weight:600}
+#designOptions details[open]{flex:1 0 100%}
+#designOptions .pair{margin:5px 0}
+#designOptions label{font-size:13px}
+#designOptions input[type=checkbox]{accent-color:#2775ee;min-width:15px;height:15px}
+#hub #guided #designOptions,#hub #guided #designOptions label,#hub #guided #designOptions summary{color:#ecf5ff!important}
+#hub #guided #designOptions small{display:block;color:#bfd8f5!important;line-height:1.5;max-width:560px}
+#hub #guided #designOptions input[type=number]{background:#f7fbff;border:1px solid #c3d5ed;color:#142346;margin-top:4px}
+#sizeReport{font:12px/1.6 Consolas,monospace;overflow-wrap:anywhere}
+#sizeStatus{padding:8px 0}

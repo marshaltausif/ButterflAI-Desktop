@@ -19,9 +19,9 @@ hub.id='hub'
 document.body.append(hub)
 hub.innerHTML=`<div id="hubHead"><div class="logo"><span class="brand"></span>Butterfl<i>AI</i></div><span class="hTag">Design Studio</span><span id="systemState"></span><button id="hOpen">${icon('open')}Open file</button><button id="resume" class="primary">Workspace ${icon('arrow')}</button></div>
 <div id="hubMain">
-<div id="createSpace"><div id="newPanel"><h1>What will you build?</h1><div id="composer"></div></div>
+<div id="createSpace"><div id="newPanel"><h1>Design an antenna</h1><div id="composer"></div></div>
 <div id="orb" aria-hidden="true"><canvas id="wings"></canvas></div></div>
-<div id="starters">${[['sketchNew','draw','Start drawing','Sketch on a plane'],['hCAD','cube','3D CAD','Edit parts and assemblies'],['hSTEP','open','Import STEP','Convert a solid'],['hRuns','plot','Run history','Inspect solver data']].map(([id,k,t,sub])=>'<button id="'+id+'">'+icon(k)+'<div><strong>'+t+'</strong><small>'+sub+'</small></div>'+icon('arrow')+'</button>').join('')}</div>
+<div id="starters">${[['sketchNew','draw','Start drawing','XY, YZ or ZX'],['hCAD','cube','3D CAD','Edit parts and assemblies'],['hSTEP','open','Import STEP','Convert a solid'],['hRuns','plot','Run history','Inspect solver data']].map(([id,k,t,sub])=>'<button id="'+id+'">'+icon(k)+'<div><strong>'+t+'</strong><small>'+sub+'</small></div>'+icon('arrow')+'</button>').join('')}</div>
 <div class="recentHead"><h2>Projects</h2><button id="myProjects">Recent</button><button id="sampleProjects">Solved examples</button><input id="filterRecent" type="search" placeholder="Find a project" aria-label="Find a project"></div>
 <div id="projectRows"></div></div>`
 const guided=$('guided'), place=document.createComment('assistant')
@@ -33,6 +33,9 @@ const provider=$('provider')
 const row=guided.querySelector('.designRow')
 row.prepend(provider)
 $('providerNote').after($('designerAnswer'))
+$('providerNote').insertAdjacentHTML('afterend','<div id="designOptions" style="margin-top:9px;font-size:13px"><label style="display:flex;align-items:center;gap:8px;color:inherit"><input type="checkbox" checked id="autoSize" style="width:auto;margin:0">Size with openEMS · up to 7 local solves</label><details id="sweepChoice" style="margin-top:6px"><summary style="cursor:pointer">Frequency band · GHz</summary><div class="pair"><label>Lower<input type="number" step="any" id="bandLo" placeholder="Optional"></label><label>Upper<input id="bandHi" type="number" step="any" placeholder="Optional"></label></div><small>Both edges override center frequency. Sizing compares the worst reflection in the band. Leave blank to target the center only.</small></details></div>')
+for(const id of ['bandLo','bandHi'])$(id).oninput=()=>{delete $('bandLo').dataset.auto;if(+$('bandHi').value>+$('bandLo').value&&+$('bandLo').value)$('designGHz').value=(+$('bandHi').value+ +$('bandLo').value)/2}
+
 $('lastDraft').insertAdjacentHTML('beforebegin','<button id="syntax">Syntax</button>')
 const notes={local:'Qwen 3 4B runs on this PC. Include dimensions and feed points for best results.',chatgpt:'Sends your brief and frequency using your signed-in Codex account. Uses ChatGPT allowance.',api:'Sends your brief and frequency to OpenAI. Uses your API key and separate API billing.',blueprint:'Local geometry in mm. One command per line. Use wave for the free-space wavelength.'}
 let previous='local',commands='',natural=''
@@ -43,7 +46,7 @@ function choose(){
  briefInput.maxLength=cmd?16000:1800
  briefInput.placeholder=cmd?'L = 0.23*wave\nwire 0.4 -L 0 0 -1 0 0\nwire 0.4 1 0 0 L 0 0\nport -1 0 0 1 0 0':'Describe the antenna, frequency, materials and feed…'
  briefInput.classList.toggle('commands',cmd)
- $('syntax').hidden=!cmd;$('providerCheck').hidden=cmd
+ $('designOptions').hidden=cmd;$('syntax').hidden=!cmd;$('providerCheck').hidden=cmd
  $('providerNote').textContent=notes[key]
  designer.innerHTML=(cmd?'Build':'Design')+icon('arrow')
  answer.textContent=''
@@ -199,32 +202,33 @@ function drawField(){
  const w=field.clientWidth,h=field.clientHeight
  if(!w||!h)return
  const g=field.getContext('2d'),scale=Math.min(2,devicePixelRatio||1)
- field.width=w*scale;field.height=h*scale;g.scale(scale,scale)
- const gradient=g.createLinearGradient(w*.07,0,w*.93,h)
- ;['#a495ff','#4baaff','#aaeeff','#568bff','#c796ff'].forEach((v,i)=>gradient.addColorStop(i/4,v))
- g.translate(w*.5,h*.5);let k=Math.min(w*.45,h*.63)
- const point=(side,t,f)=>{
-  let r=Math.sin(t)*(.49+.08*Math.cos(2*f)),x=side*(.48+.49*Math.cos(t)),y=r*Math.cos(f),z=r*Math.sin(f)
-  const u=.86*x+.51*y,v=.51*x-.86*y
-  return [k*(u*.98+.19*z),k*(-.38*v+.84*z-.11*u),.84*v+.38*z]
- }
- function line(s,z,parallel){
-  const n=parallel?110:54
-  g.beginPath()
-  for(let i=0;i<=n;i++){
-   const [x,y]=point(s,parallel?z:i*Math.PI/n,parallel?i*2*Math.PI/n:z)
-   g.lineTo(x,y)
+ field.width=w*scale;field.height=h*scale;g.scale(scale*w/660,scale*h/420)
+ for(let band=0;band<3;band++){
+  const colors=[['#a3ecff00','#54caff','#2459ed','#7c53f8','#b0c7ff'],['#ffffff00','#c3aeff','#7366f9','#4ba8ff','#00cfee'],['#ffffff00','#96ebff','#4277ff','#2838c3','#80ccff']][band]
+  let grad=g.createLinearGradient(0,0,640,0)
+  colors.forEach((c,i)=>grad.addColorStop(i/4,c))
+  for(let i=0;i<91;i++){
+   let t=i/90,v=t-.5
+   g.beginPath()
+   if(band===0){
+    g.moveTo(-60,200+65*v)
+    g.bezierCurveTo(120,390-120*t,215,420-495*t,370,236+58*v)
+    g.bezierCurveTo(473,330+153*v,552,20-180*v,745,32+60*v)
+   }else if(band===1){
+    g.moveTo(-10,245+51*v)
+    g.bezierCurveTo(170,150+380*t,226,-92+225*t,393,169+86*t)
+    g.bezierCurveTo(520,365-221*t,545,421-265*t,745,221-130*t)
+   }else{
+    g.moveTo(-10,324+95*v)
+    g.bezierCurveTo(170,308+135*v,256,232+296*v,395,194+46*v)
+    g.bezierCurveTo(566,107-214*v,550,60+513*v,734,173-87*v)
+   }
+   g.globalAlpha=.19+.58*Math.pow(Math.sin(t*Math.PI*2+band),4)
+   g.strokeStyle=grad;g.lineWidth=.85;g.stroke()
   }
-  g.stroke()
- }
- g.strokeStyle=gradient
- for(let s of [-1,1]){
-  g.globalAlpha=.66;g.lineWidth=.95
-  for(let i=1;i<46;i++)line(s,Math.PI*i/46,true)
-  g.globalAlpha=.44;g.lineWidth=.78
-  for(let i=0;i<56;i++)line(s,Math.PI*i/28,false)
  }
 }
+
 new ResizeObserver(drawField).observe(field)
 home()
 }

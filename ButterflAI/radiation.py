@@ -46,6 +46,9 @@ def compute(folder,d,exe):
     t,x=np.loadtxt(folder/(n+str(d.get('active',1))),comments='%',unpack=True)
     return 2*(t[1]-t[0])*sum(x*np.exp(-2j*math.pi*d['freq']*1e9*t))
  voltage,current=ft('u'),ft('i')
+ if [o for o in d['objects'] if o['type']=='port'][d.get('active',1)-1].get('symmetric'):
+    voltage=(voltage+ft('um'))/2
+    current+=ft('im')
  accepted=.5*(voltage*current.conjugate()).real
  incident=abs(voltage+d['z0']*current)**2/(8*d['z0'])
  def plane(name):

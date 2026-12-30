@@ -1,4 +1,5 @@
 function expressionEditor(){
+ if(project.construction){window.editConstruction('variables');return}
  const o=project.objects[selected]
  if(!o)throw Error('Select the part to dimension first.')
  const dims=Object.fromEntries(Object.entries(o).filter(([k])=>['a','b','r','pts','z','h','er','loss','sigma'].includes(k)))
